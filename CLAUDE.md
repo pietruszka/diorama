@@ -1,0 +1,38 @@
+# Diorama
+
+A 120 × 90 cm wall diorama of a sandstone rock labyrinth: rock massifs, wooden
+boardwalks with two terraces, and forest around the edge. Built from stacked XPS
+foam on plywood.
+
+## Dimensions
+
+- Board: 120 cm wide (X) × 90 cm high (Y). Origin is the top-left corner, Y runs down.
+- Relief: 0–10 cm above the plywood (0 cm).
+- Foam: five 20 mm XPS layers, so cut lines are the 2, 4, 6 and 8 cm contours.
+- Forest zone: 0–1.5 cm. NW terrace: about 4.5 cm. SE terrace: about 3.5 cm.
+- Highest summit: 10.0 cm, near X 55, Y 38.
+
+## Files (`wejscie/` = input)
+
+- `heightfield.npy`: the height data to use. float32, shape (360, 480) = (rows Y, columns X),
+  values in cm, 4 cells per cm (2.5 mm). Cell centre: x = (col + 0.5) / 4, y = (row + 0.5) / 4.
+- `mapa-topograficzna-120x90cm.png`: topographic map. Its summit heights match `heightfield.npy`.
+- `zdjecie-wzorcowe.jpg`: reference photo for the look and layout.
+- `drzewa/*.glb`: three pine and three spruce variants. Not modelled at diorama scale, so
+  measure and scale them on import.
+- `build_heightfield.py`: generates a heightfield from the photo.
+
+## Height data warning
+
+`build_heightfield.py` does not reproduce the saved `heightfield.npy`: results differ by
+0.35 cm on average and up to 1.4 cm. Treat the saved file as the source of truth and do not
+replace it with a script run unless asked. The script writes to `build/` (git-ignored).
+
+    python3 wejscie/build_heightfield.py   # needs numpy and pillow
+
+## Tools
+
+- `blender` MCP needs Blender open on the same computer with the MCP for Blender add-on
+  running. It can run any Python in Blender, so save the .blend file first.
+- `playwright` MCP: use it to check web previews.
+- Blender's Y axis points up, so flip Y when importing the height data.
