@@ -36,3 +36,12 @@ replace it with a script run unless asked. The script writes to `build/` (git-ig
   running. It can run any Python in Blender, so save the .blend file first.
 - `playwright` MCP: use it to check web previews.
 - Blender's Y axis points up, so flip Y when importing the height data.
+
+## Walk-through app
+
+`blender/` builds the 3D scene (1 cm = 1 m), `web/` is the Three.js walk. See README.md (Polish).
+
+- `blender/build.sh` rebuilds scene and renders into `wynik/`; then `cd web && npm run optimize-model`.
+- After changing geometry or viewpoints: `npm run check-walk`. Browser test: `npm run screenshots`.
+- User-facing text and code comments are in Polish. The rock is sandstone
+  (Piotr confirmed; the original brief said granite).
