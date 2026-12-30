@@ -30,6 +30,13 @@ Publiczny link do testów na telefonie, przy działającym `preview`:
 cloudflared tunnel --url http://localhost:4173 --protocol http2
 ```
 
+Jeśli adres cloudflared się nie otwiera, zadziała localtunnel. Strona poprosi o hasło, którym jest
+publiczny adres IP tego komputera (pokazuje go https://loca.lt/mytunnelpassword).
+
+```bash
+npx localtunnel --port 4173
+```
+
 ## Struktura
 
 ```
