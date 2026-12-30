@@ -1,1 +1,124 @@
-# diorama
+# Górska diorama: spacer w pierwszej osobie
+
+Relaksacyjny spacer po dioramie skalnego labiryntu, w przeglądarce na komputerze i telefonie.
+Scena powstaje w Blenderze ze skryptów, a chodzi się po niej w three.js.
+
+![Porównanie ze zdjęciem](wynik/porownanie-ze-zdjeciem.jpg)
+
+## Szybki start
+
+```bash
+cd web
+npm install
+npm run dev
+```
+
+Gotowy, skompresowany model jest w repozytorium (`web/public/model/diorama.glb`), więc Blender
+nie jest potrzebny do samego spaceru. Po dopisaniu `?debug` do adresu widać licznik FPS i pozycję.
+
+| Polecenie | Co robi |
+|---|---|
+| `blender/build.sh` | buduje całą scenę od zera i renderuje podglądy do `wynik/` |
+| `npm run optimize-model` | kompresuje `wynik/diorama.glb` (28 MB) do `web/public/model/` (4,2 MB) |
+| `npm run check-walk` | sprawdza bez przeglądarki, że do każdego punktu da się dojść |
+| `npm run build`, `npm run preview` | wersja produkcyjna i jej podgląd pod `localhost:4173` |
+| `npm run screenshots` | test i zrzuty z komputera oraz telefonu (przy działającym `preview`, wymaga Chrome) |
+
+Publiczny link do testów na telefonie, przy działającym `preview`:
+
+```bash
+cloudflared tunnel --url http://localhost:4173 --protocol http2
+```
+
+## Struktura
+
+```
+wejscie/                materiał źródłowy (nie zmieniać)
+blender/
+  config.py             wymiary, przebieg kładki i ścieżek
+  rocks_data.py         obrysy skał odczytane ze zdjęcia
+  common.py             szum, próbkowanie, budowa siatek, materiały
+  textures.py           wypala tekstury do PNG
+  terrain.py            grunt z mapy wysokości
+  rocks.py              bryły skał
+  boardwalk.py          kładka, platformy, schody, barierki
+  trees.py              drzewa, paprocie, trawa, kamienie
+  scene.py              składa wszystko, eksportuje .blend i .glb
+  render.py             rendery i porównanie ze zdjęciem
+web/src/
+  main.ts               pętla klatek i stany: start, spacer, czytanie, pauza
+  world.ts              wczytanie modelu, niebo, światło, mgła
+  collision.ts          pytania do siatki kolizji (BVH)
+  player.ts             fizyka chodzenia
+  input.ts              mysz, klawiatura, dotyk
+  triggers.ts           wyzwalacze
+  viewpoints.ts         treść i położenie punktów widokowych
+  markers.ts, ui.ts     znaczniki w świecie i nakładka HTML
+wynik/                  rendery i zrzuty
+```
+
+## Etap 1: scena w Blenderze
+
+Skala: 1 cm dioramy = 1 m. Mapa ma oś Y w dół, Blender w górę, a three.js ma w górę oś Y zamiast Z.
+Wszystkie zamiany są w jednym miejscu (`to_blender` w `config.py`, `at` w `viewpoints.ts`).
+
+- **Grunt** to siatka punktów co 0,75 m, podniesionych na wysokość z `heightfield.npy`. Mapa jest
+  wygładzona i szczeliny są w niej płytkie, więc między skałami grunt jest obniżony.
+- **Skały** to osobne bryły. Obrys pochodzi ze zdjęcia, a wysokość z mapy. Bryła składa się
+  z pierścieni: ten sam obrys idzie w górę jako ściana, a potem zwęża się ku środkowi jako wierzch.
+- **UV** mówi, który fragment obrazka trafia na dany punkt siatki. Wierzchy skał mają na sobie
+  zdjęcie z góry, a ściany kafelek granitu.
+- **Kolory wierzchołków** mnożą teksturę. Jeden kafelek granitu daje dzięki nim ściany w wielu
+  odcieniach, z mchem i ciemniejszym dołem.
+- **Instancje**: 260 drzew to tylko 8 modeli. Karta graficzna dostaje siatkę raz i listę miejsc.
+  Dostarczone drzewa miały po 14–28 tys. trójkątów, więc zostały przerzedzone do ok. 1 tys.
+- **Kolizja** to osobny, ukryty obiekt `collision`. Schody są w nim gładką rampą. Oprócz gruntu
+  i pokładu zawiera skały, barierki, pnie i ramę, bo inaczej dałoby się przez nie przejść.
+
+Cała scena ma ok. 452 tys. trójkątów razem z instancjami.
+
+## Etap 2: spacer
+
+W React stan zmienia się po zdarzeniu. Tutaj co klatkę (ok. 60 razy na sekundę) wykonuje się cała
+pętla: **wejście, fizyka, wyzwalacze, interfejs, obraz**.
+
+- **Delta time**: prędkość to metry na sekundę, więc ruch mnożymy przez czas klatki.
+- **Stały krok**: fizyka liczy się zawsze porcjami po 1/60 s, niezależnie od ekranu.
+- **Kapsuła**: gracz to pionowy walec z zaokrąglonymi końcami. Ściany wypychają go w poziomie,
+  a podłogę znajduje promień puszczony w dół. Stopnie do 0,45 m pokonuje sam.
+- **BVH**: drzewo pudełek na trójkątach. Zamiast sprawdzać wszystkie 46 tys. trójkątów kolizji,
+  odrzuca od razu całe gałęzie, których gracz nie dotyka.
+- **Pułapka z kompresją**: meshopt zapisuje pozycje jako liczby całkowite. Trzeba je zamienić na
+  `Float32`, zanim pomnoży się je przez macierz obiektu. Robi to `CollisionWorld.fromMesh`.
+
+## Etap 3: jak działają wyzwalacze
+
+Wyzwalacz (trigger) to niewidzialna strefa, która zgłasza, że gracz wszedł, jest w środku albo
+wyszedł. Tak w grach działają drzwi, dialogi i zmiany muzyki.
+
+```ts
+const triggers = new TriggerSystem([
+  { id: 'polana', center: { x: 0, y: 1, z: 5 }, shape: { kind: 'cylinder', radius: 2, halfHeight: 1.2 } },
+]);
+const unsubscribe = triggers.subscribe(({ type, zone }) => console.log(type, zone.id));
+triggers.update(player.position, eye, lookDirection); // co klatkę
+```
+
+1. **Kształt.** Walec sprawdza odległość w poziomie i osobno wysokość, więc strefa na kładce nie
+   działa na kogoś pod nią. Kula sprawdza zwykłą odległość w 3D.
+2. **Zdarzenia.** `enter` i `exit` przychodzą raz, `stay` w każdej klatce pomiędzy nimi.
+   `subscribe` zwraca funkcję sprzątającą, jak `useEffect`.
+3. **Histereza.** Wychodzi się na promieniu większym o 0,8 m niż ten, na którym się weszło.
+   Bez tego podpowiedź migałaby komuś, kto stoi na granicy.
+4. **Warunek patrzenia.** Iloczyn skalarny kierunku wzroku i kierunku do celu to cosinus kąta
+   między nimi. Strefa z `look` działa tylko, gdy kąt mieści się w stożku. Używa tego głaz z mchem.
+
+`triggers.ts` nie wie nic o HTML ani o punktach widokowych. Łączy je dopiero `main.ts`: na `enter`
+pokazuje podpowiedź, na `exit` ją chowa. Ten sam moduł obsłuży dźwięki otoczenia.
+
+**Nowy punkt widokowy:** dopisz obiekt w `viewpoints.ts` i uruchom `npm run check-walk`.
+
+## Czego nie sprawdzono
+
+- Płynności na prawdziwym telefonie. Zrzuty pochodzą z emulacji, która używa karty graficznej
+  komputera. Jeśli telefon nie nadąży, zacznij od cieni i `setPixelRatio`, potem od tekstur KTX2.
