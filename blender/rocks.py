@@ -88,7 +88,7 @@ def build(top_mat, wall_mat, photo_rgb):
             t = j / nw
             z = (ground - 0.5) * (1 - t) + edge_z * t
             q3 = np.c_[o, z]
-            # wybrzuszenie, duże nierówności i poziome spękania, jak w granitowych blokach
+            # wybrzuszenie, duże nierówności i poziome spękania, jak w ławicach piaskowca
             bulge = 0.16 * np.sin(np.pi * t) + 0.24 * noise3(q3 + k * 7, 0.45) + 0.10 * noise3(q3, 1.3)
             layer = np.floor(z * 0.75 + 0.5 * noise3(np.c_[o, np.full(n, k)], 0.3))
             strata = 0.17 * noise3(np.c_[o * .25, layer * 3.7 + k], 1.0)       # ławice wysunięte i cofnięte
@@ -111,7 +111,7 @@ def build(top_mat, wall_mat, photo_rgb):
         turns = max(1, round(per[-1] / 3))
         U = per / per[-1] * turns
         inside = c + (o - c) * 0.82
-        rim = to_linear(np.clip(sample(photo_small, inside[:, 0], inside[:, 1]), .33, .8)) / to_linear(textures.GRANITE_MEAN)
+        rim = to_linear(np.clip(sample(photo_small, inside[:, 0], inside[:, 1]), .33, .8)) / to_linear(textures.SANDSTONE_MEAN)
         faces, uv0, uv1, mats = [], [], [], []
         for j in range(m - 1):
             is_top = j >= nw + 1

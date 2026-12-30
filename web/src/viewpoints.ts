@@ -55,21 +55,21 @@ export const VIEWPOINTS: readonly Viewpoint[] = [
     radius: 1.6,
     title: 'Dlaczego skała dzieli się na bloki?',
     text:
-      'Granit pęka wzdłuż w miarę regularnych szczelin, które geolodzy nazywają ciosem. Woda ' +
-      'wnika w nie i powoli rozkłada minerały. Narożniki są atakowane z kilku stron naraz, więc ' +
-      'znikają najszybciej i kanciasty blok robi się obły. To wietrzenie kuliste.',
+      'Piaskowiec pęka wzdłuż w miarę regularnych, pionowych szczelin, które geolodzy nazywają ' +
+      'ciosem. Woda płynie nimi najłatwiej, wypłukuje ziarna piasku i powoli je poszerza. Z wąskich ' +
+      'rys robią się korytarze, a między nimi zostają bloki. Tak powstają skalne labirynty.',
     lookAt: at(69.6, 38, 5.6),
   },
   {
     id: 'srodek-kladki',
     position: at(67.0, 50.4, 3.4),
     radius: 1.6,
-    title: 'Skała z głębi ziemi',
+    title: 'Skała z piasku',
     text:
-      'Granit powstał z magmy, która zastygała bardzo powoli, głęboko pod powierzchnią. Dzięki ' +
-      'temu kryształy zdążyły urosnąć i widać je gołym okiem: szary, szklisty kwarc, jasny lub ' +
-      'różowawy skaleń i błyszczącą mikę. Na powierzchnię trafił dopiero wtedy, gdy erozja ' +
-      'usunęła leżące wyżej skały.',
+      'Piaskowiec to dawny piasek. Ziarna, głównie kwarcu, osadzały się warstwa po warstwie, na ' +
+      'przykład na dnie morza. Przykryte kolejnymi osadami zostały ściśnięte, a minerały z wody ' +
+      'skleiły je w skałę. Poziome smugi na ścianach to ślady tych warstw, a rdzawy kolor pochodzi ' +
+      'zwykle od związków żelaza.',
     lookAt: at(59.5, 47, 6.5),
   },
   {
@@ -78,9 +78,10 @@ export const VIEWPOINTS: readonly Viewpoint[] = [
     radius: 1.8,
     title: 'Lód, który rozsadza skałę',
     text:
-      'Woda, zamarzając, zwiększa objętość o około 9 procent. Gdy wypełnia szczelinę, lód napiera ' +
-      'na ściany i odrobinę ją poszerza. Po tysiącach zim z rysy robi się przejście. Na dnie jest ' +
-      'chłodniej i wilgotniej niż na górze, dlatego dobrze czują się tu mchy i paprocie.',
+      'Woda, zamarzając, zwiększa objętość o około 9 procent. Piaskowiec jest porowaty, więc lód ' +
+      'napiera nie tylko na ściany szczelin, ale też działa w porach między ziarnami i kruszy ' +
+      'powierzchnię. Na dnie jest chłodniej i wilgotniej niż na górze, dlatego dobrze czują się tu ' +
+      'mchy i paprocie.',
     lookAt: at(61.6, 58, 3.5),
   },
   {

@@ -35,13 +35,13 @@ export async function loadWorld(scene: Scene, onProgress: (ratio: number) => voi
     if (materials.has(material.name)) return;
     for (const map of [material.map, material.normalMap]) if (map) map.anisotropy = 8;
     if (material.alphaTest > 0) makeFoliage(material);
-    if (material.name.startsWith('granit')) material.normalScale.setScalar(0.6);
+    if (material.name.startsWith('piaskowiec')) material.normalScale.setScalar(0.6);
     materials.set(material.name, material);
   });
   if (!collision) throw new Error('W modelu brakuje obiektu "collision"');
-  const tops = materials.get('granit_wierzchy');
-  const granite = materials.get('granit_sciany')?.map;
-  if (tops && granite) addDetail(tops, granite);
+  const tops = materials.get('piaskowiec_wierzchy');
+  const sandstone = materials.get('piaskowiec_sciany')?.map;
+  if (tops && sandstone) addDetail(tops, sandstone);
   scene.add(gltf.scene);
   return collision;
 }
@@ -62,7 +62,7 @@ function makeFoliage(material: MeshStandardMaterial): void {
 
 /**
  * Piksel zdjęcia ma na skale ok. 13 cm, więc z bliska wierzchy byłyby rozmyte. Mnożymy je przez
- * drobną teksturę granitu ze ścian (podzieloną przez jej średnią, żeby nie zmienić jasności).
+ * drobną teksturę piaskowca ze ścian (podzieloną przez jej średnią, żeby nie zmienić jasności).
  */
 function addDetail(material: MeshStandardMaterial, detail: Texture): void {
   material.onBeforeCompile = (shader) => {
@@ -71,7 +71,7 @@ function addDetail(material: MeshStandardMaterial, detail: Texture): void {
       .replace('#include <common>', '#include <common>\nuniform sampler2D detailMap;')
       .replace(
         '#include <map_fragment>',
-        '#include <map_fragment>\ndiffuseColor.rgb *= mix(vec3(1.0), texture2D(detailMap, vNormalMapUv).rgb / vec3(0.40, 0.34, 0.27), 0.8);',
+        '#include <map_fragment>\ndiffuseColor.rgb *= mix(vec3(1.0), texture2D(detailMap, vNormalMapUv).rgb / vec3(0.45, 0.35, 0.23), 0.6);',
       );
   };
 }

@@ -9,24 +9,24 @@ def lerp(a, b, t):
     return np.asarray(a) * (1 - t[..., None]) + np.asarray(b) * t[..., None]
 
 
-GRANITE_MEAN = None   # średnia barwa kafla, potrzebna do dopasowania koloru ścian do wierzchów
+SANDSTONE_MEAN = None   # średnia barwa kafla, potrzebna do dopasowania koloru ścian do wierzchów
 
 
-def granite():
-    """Granit 3 x 3 m: ciepła szarość, ziarna minerałów i drobne spękania."""
+def sandstone():
+    """Piaskowiec 3 x 3 m: beżowoszary, drobnoziarnisty, z poziomymi warstwami osadu."""
     n = 1024
     base = spectral_noise(n, 2.2, 1, lo=2)
-    grain = spectral_noise(n, 0.3, 2, lo=60)
-    ridge = np.abs(spectral_noise(n, 2.4, 3, lo=2) - 0.5) * 2
-    crack = 1 - smoothstep(0.0, 0.035, ridge)
-    rgb = lerp((0.52, 0.48, 0.43), (0.84, 0.79, 0.71), base)
-    rgb = rgb * (0.86 + 0.28 * grain[..., None])
-    rgb *= 1 - 0.13 * smoothstep(0.80, 0.95, spectral_noise(n, 0.6, 4, lo=50))[..., None]  # ciemna mika
-    rgb *= 1 - 0.45 * crack[..., None]
-    h = base * 5 + grain * 0.5 - crack * 1.2 + spectral_noise(n, 1.8, 5, lo=8) * 2.2
-    global GRANITE_MEAN
-    GRANITE_MEAN = rgb.mean((0, 1))
-    return save_image("granit", rgb), save_image("granit_normal", normal_map(h, 0.75), data=True)
+    beds = spectral_noise(n, 1.5, 6, lo=3, stretch=(14, 1))        # warstwy: rozciągnięte w poziomie
+    grain = spectral_noise(n, 0.2, 2, lo=90)                       # ziarna piasku
+    pits = smoothstep(0.80, 0.96, spectral_noise(n, 1.2, 4, lo=14, stretch=(1.8, 1)))  # wykruszenia
+    rgb = lerp((0.58, 0.51, 0.42), (0.84, 0.77, 0.65), base * 0.55 + beds * 0.45)
+    rgb = rgb * (0.90 + 0.20 * grain[..., None])
+    rgb = lerp(rgb, rgb * (1.02, 0.88, 0.70), smoothstep(0.68, 0.92, beds) * 0.7)      # rdzawe smugi żelaza
+    rgb *= 1 - 0.30 * pits[..., None]
+    h = base * 3 + beds * 5 + grain * 0.35 - pits * 2.0
+    global SANDSTONE_MEAN
+    SANDSTONE_MEAN = rgb.mean((0, 1))
+    return save_image("piaskowiec", rgb), save_image("piaskowiec_normal", normal_map(h, 0.75), data=True)
 
 
 def ground():
@@ -63,12 +63,12 @@ def rock_tops():
     X, Y = np.meshgrid((np.arange(w) + .5) / w * cfg.W, (np.arange(h) + .5) / h * cfg.H)
     c = blur(sample(photo, X, Y), 1.0)
     lum = c @ np.array([.30, .59, .11])
-    # zieleń mierzymy na oryginale, zanim ocieplimy barwy (inaczej ciepły granit udaje mech)
+    # zieleń mierzymy na oryginale, zanim ocieplimy barwy (inaczej ciepły piaskowiec udaje mech)
     greenish = smoothstep(0.04, 0.13, c[..., 1] - c[..., 2] - 0.8 * np.maximum(c[..., 0] - c[..., 1], 0))
     local = blur(lum, 45)
     c *= (0.60 / np.maximum(0.60 * local + 0.40 * 0.42, 0.18))[..., None] * 0.61   # wyrównanie światła
     c = 0.44 + (c - 0.44) * 1.25                                         # wyraźniejsze pęknięcia
-    c = c * np.array([1.03, 1.0, 0.94])                                  # ciepły granit
+    c = c * np.array([1.06, 1.0, 0.88])                                  # ciepły piaskowiec
     # mech: tam, gdzie zdjęcie jest zielonkawożółte, plus trochę własnych plam
     noise = np.tile(spectral_noise(1024, 2.0, 31, lo=6), (2, 2))[:h, :w]
     fine = np.tile(spectral_noise(1024, 0.8, 32, lo=40), (2, 2))[:h, :w]

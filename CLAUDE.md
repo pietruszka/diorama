@@ -43,4 +43,5 @@ replace it with a script run unless asked. The script writes to `build/` (git-ig
 
 - `blender/build.sh` rebuilds scene and renders into `wynik/`; then `cd web && npm run optimize-model`.
 - After changing geometry or viewpoints: `npm run check-walk`. Browser test: `npm run screenshots`.
-- User-facing text and code comments are in Polish. The brief calls the rock granite.
+- User-facing text and code comments are in Polish. The rock is sandstone
+  (Piotr confirmed; the original brief said granite).

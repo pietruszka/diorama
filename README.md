@@ -74,8 +74,8 @@ Wszystkie zamiany są w jednym miejscu (`to_blender` w `config.py`, `at` w `view
 - **Skały** to osobne bryły. Obrys pochodzi ze zdjęcia, a wysokość z mapy. Bryła składa się
   z pierścieni: ten sam obrys idzie w górę jako ściana, a potem zwęża się ku środkowi jako wierzch.
 - **UV** mówi, który fragment obrazka trafia na dany punkt siatki. Wierzchy skał mają na sobie
-  zdjęcie z góry, a ściany kafelek granitu.
-- **Kolory wierzchołków** mnożą teksturę. Jeden kafelek granitu daje dzięki nim ściany w wielu
+  zdjęcie z góry, a ściany kafelek piaskowca.
+- **Kolory wierzchołków** mnożą teksturę. Jeden kafelek piaskowca daje dzięki nim ściany w wielu
   odcieniach, z mchem i ciemniejszym dołem.
 - **Instancje**: 260 drzew to tylko 8 modeli. Karta graficzna dostaje siatkę raz i listę miejsc.
   Dostarczone drzewa miały po 14–28 tys. trójkątów, więc zostały przerzedzone do ok. 1 tys.

@@ -13,7 +13,7 @@ import terrain                  # noqa: E402
 import rocks                    # noqa: E402
 import trees                    # noqa: E402
 from boardwalk import Boardwalk  # noqa: E402
-from common import MeshBuilder, material, polyline_distance  # noqa: E402
+from common import MeshBuilder, material, polyline_distance, to_linear  # noqa: E402
 
 FRAME_W, FRAME_TOP, FRAME_BOTTOM = 5.0, 3.6, -3.0
 
@@ -81,13 +81,13 @@ def main():
         [([p[:2] for p in l], 1.5) for l in stairs] + [([p[:2] for p in l], 1.2) for l in terr]
 
     # 2. Tekstury i materiały
-    granit, granit_n = textures.granite()
+    rock, rock_n = textures.sandstone()
     tops, tops_rgb = textures.rock_tops()
     soil, soil_n = textures.ground()
     wood, wood_n = textures.wood()
     tex = dict(leaves=textures.leaves(), fern=textures.fern(), grass=textures.grass())
-    wall_mat = material("granit_sciany", granit, granit_n, .92)
-    top_mat = material("granit_wierzchy", tops, granit_n, .92, vertex_color=False, photo_uv="Zdjecie")
+    wall_mat = material("piaskowiec_sciany", rock, rock_n, .92)
+    top_mat = material("piaskowiec_wierzchy", tops, rock_n, .92, vertex_color=False, photo_uv="Zdjecie")
     soil_mat = material("grunt", soil, soil_n, 1.0)
     wood_mat = material("drewno", wood, wood_n, .85)
 
@@ -142,6 +142,7 @@ def main():
     col.display_type = "WIRE"
 
     total, by = triangles()
+    print("SREDNIA piaskowca (liniowo):", to_linear(textures.SANDSTONE_MEAN).round(2))
     print("TROJKATY z instancjami:", total, "| kolizja:", sum(len(f) - 2 for f in F), "| drzewa:", len(spots))
     for k, (a, b) in sorted(by.items(), key=lambda t: -t[1][0] * t[1][1])[:14]:
         print(f"   {k:22s} {a:6d} x {b}")
