@@ -1,0 +1,15 @@
+{
+  "mcpServers": {
+    "blender": {
+      "command": "uvx",
+      "args": ["--python", "3.11", "mcp-for-blender@2.7.1"],
+      "env": {
+        "DISABLE_TELEMETRY": "true"
+      }
+    },
+    "playwright": {
+      "command": "npx",
+      "args": ["-y", "@playwright/mcp@0.0.88", "--isolated", "--output-dir", ".playwright-mcp"]
+    }
+  }
+}
