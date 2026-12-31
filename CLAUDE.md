@@ -47,5 +47,8 @@ replace it with a script run unless asked. The script writes to `build/` (git-ig
 - To rebuild inside an open Blender (MCP), import `scene` from `blender/` and call `clear()`,
   `build_ground_and_rocks()`, `build_plants(d)`, `export()`. `clear()` deletes every object, so back up first.
 - After changing geometry or viewpoints: `npm run check-walk`. Browser test: `npm run screenshots`.
+- Light: `blender/bake.py` bakes sky and bounce light into `_SWIATLO_A` (overcast) and `_SWIATLO_B` (sun) on
+  `skaly` and `grunt`; `web/src/light.ts` reads them. Both share `web/src/moods.json`: changing sky or sun values
+  there needs a new bake, then `export()` and `npm run optimize-model`. Compare with `npm run compare-light`.
 - User-facing text and code comments are in Polish. The rock is sandstone
   (Piotr confirmed; the original brief said granite).

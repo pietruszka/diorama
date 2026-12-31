@@ -1,13 +1,13 @@
 /**
  * Światło: nastroje, niebo jako źródło światła i odczyt światła wypalonego w Blenderze.
  *
- *   wypalone (skały, grunt, kładka)  zastępuje matową część światła nieba, bo wie, co zasłania niebo
- *   mapa otoczenia (niebo)           daje odbicia, a roślinom także światło matowe
- *   słońce                           na żywo, z cieniem
+ *   wypalone (skały, grunt)  zastępuje matową część światła nieba, bo wie, co zasłania niebo
+ *   mapa otoczenia (niebo)   daje odbicia, a roślinom i kładce także światło matowe
+ *   słońce                   na żywo, z cieniem
  */
 import {
   BufferAttribute, ClampToEdgeWrapping, Color, DataTexture, DataUtils, HalfFloatType, LinearFilter, Mesh,
-  MeshStandardMaterial, RGBAFormat, Vector3, type WebGLProgramParametersWithUniforms,
+  MeshStandardMaterial, RGBAFormat, ShaderChunk, Vector3, type WebGLProgramParametersWithUniforms,
 } from 'three';
 import data from './moods.json';
 
@@ -39,15 +39,26 @@ export function skyColors(mood: Mood): { horizon: Color; zenith: Color } {
 /** Wspólne dla wszystkich materiałów, więc zmiana nastroju to zmiana kilku liczb. */
 const shared = {
   uMood: { value: 0 },                                   // 0 = pochmurno, 1 = słońce
+  uFill: { value: 0 },                                   // dolewka w najgłębszym cieniu
   uGroundLight: { value: null as DataTexture | null },
 };
 
 export function setBakedMood(id: MoodId): void {
   shared.uMood.value = id === 'slonce' ? 1 : 0;
+  shared.uFill.value = id === 'dawne' ? 0 : MOODS[id].fill;
 }
 
-/** Atrybuty z Blendera: rgb = pierwiastek ze światła / bakeMax, a = widoczność nieba. */
+/** Atrybuty z Blendera: rgb = pierwiastek ze światła / bakeMax, a = widoczność nieba (tylko w A). */
 export const isBaked = (mesh: Mesh): boolean => '_swiatlo_a' in mesh.geometry.attributes && '_swiatlo_b' in mesh.geometry.attributes;
+
+/**
+ * Na ścianie odwróconej od słońca pojedyncze wypukłości z mapy normalnych łapały jeszcze promienie i
+ * iskrzyły. Słońce wygasa więc według gładkiego kształtu skały, zanim ściana się odwróci.
+ */
+const SUN_INFO = 'getDirectionalLightInfo( directionalLight, directLight );';
+const LIGHTS_BEGIN = ShaderChunk.lights_fragment_begin.replace(
+  SUN_INFO, `${SUN_INFO}\n\t\tdirectLight.color *= smoothstep( 0.0, 0.15, dot( nonPerturbedNormal, directLight.direction ) );`,
+);
 
 /** Dokłada do materiału odczyt światła. Zachowuje wcześniejsze poprawki shadera. */
 export function patchLight(material: MeshStandardMaterial, baked: boolean): void {
@@ -69,7 +80,7 @@ export function patchLight(material: MeshStandardMaterial, baked: boolean): void
         #endif`)
       .replace('#include <project_vertex>', /* glsl */ `#include <project_vertex>
         #ifdef SWIATLO_WYPALONE
-          vLight = mix(_swiatlo_a, _swiatlo_b, uMood);
+          vLight = vec4(mix(_swiatlo_a.rgb, _swiatlo_b.rgb, uMood), _swiatlo_a.a); // widok nieba jest wspólny
         #else
           vLight = vec4(0.0);
         #endif
@@ -78,9 +89,11 @@ export function patchLight(material: MeshStandardMaterial, baked: boolean): void
           lightWorld = instanceMatrix * lightWorld;
         #endif
         vWorld = (modelMatrix * lightWorld).xyz;`);
+    if (baked) shader.fragmentShader = shader.fragmentShader.replace('#include <lights_fragment_begin>', LIGHTS_BEGIN);
     shader.fragmentShader = head + shader.fragmentShader
       .replace('#include <common>', /* glsl */ `#include <common>
         uniform float uMood;
+        uniform float uFill;
         uniform sampler2D uGroundLight;
         varying vec4 vLight;
         varying vec3 vWorld;`)
@@ -94,11 +107,11 @@ export function patchLight(material: MeshStandardMaterial, baked: boolean): void
             vec3 grey = vec3(0.2126, 0.7152, 0.0722);
             float bumpy = dot(getIBLIrradiance(geometryNormal), grey);
             float smooth_ = dot(getIBLIrradiance(nonPerturbedNormal), grey);
-            irradiance = vLight.rgb * vLight.rgb * ${(data.bakeMax * Math.PI).toFixed(5)}
+            irradiance = (vLight.rgb * vLight.rgb * ${data.bakeMax.toFixed(4)} + uFill) * PI
               * clamp(bumpy / max(smooth_, 1e-3), 0.5, 1.6);
             sky = vLight.a;
           #else
-            // rośliny i drobiazgi: tyle światła, ile ma grunt pod nimi, a wyżej coraz więcej nieba
+            // rośliny, kładka i drobiazgi: tyle światła, ile ma grunt pod nimi, a wyżej coraz więcej nieba
             vec4 below = texture2D(uGroundLight, vWorld.xz / vec2(120.0, 90.0) + 0.5);
             float open = smoothstep(0.0, 7.0, vWorld.y - below.b);
             irradiance *= mix(mix(below.r, below.g, uMood), 1.0, open);

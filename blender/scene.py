@@ -12,6 +12,7 @@ import textures                 # noqa: E402
 import terrain                  # noqa: E402
 import rocks                    # noqa: E402
 import trees                    # noqa: E402
+import bake                     # noqa: E402
 from boardwalk import Boardwalk  # noqa: E402
 from common import MeshBuilder, daylight, material, polyline_distance, to_linear  # noqa: E402
 
@@ -205,7 +206,7 @@ def export():
     bpy.ops.export_scene.gltf(
         filepath=os.path.join(cfg.OUT, "diorama.glb"), export_format="GLB", export_yup=True,
         export_gpu_instances=True, export_apply=False, export_vertex_color="ACTIVE",
-        export_all_vertex_colors=False, export_cameras=False, export_lights=False,
+        export_all_vertex_colors=False, export_attributes=True, export_cameras=False, export_lights=False,
         export_animations=False)
     bpy.ops.wm.save_as_mainfile(filepath=os.path.join(cfg.OUT, "diorama.blend"), compress=True)
 
@@ -214,6 +215,7 @@ def export():
 def main():
     clear()
     build_plants(build_ground_and_rocks())
+    bake.run()
     export()
 
 

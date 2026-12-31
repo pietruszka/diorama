@@ -1,6 +1,6 @@
 /** Świat: model z Blendera, niebo, światło i mgła. */
 import {
-  AgXToneMapping, BackSide, Color, DirectionalLight, FogExp2, HemisphereLight, InstancedMesh, Mesh, MeshStandardMaterial,
+  AgXToneMapping, BackSide, Color, DirectionalLight, DoubleSide, FogExp2, HemisphereLight, InstancedMesh, Mesh, MeshStandardMaterial,
   NeutralToneMapping, PMREMGenerator, Scene, ShaderMaterial, SphereGeometry, Texture, Vector2, Vector3,
   type WebGLRenderer,
 } from 'three';
@@ -62,6 +62,8 @@ export async function loadWorld(scene: Scene, onProgress: (ratio: number) => voi
       material = source.clone();
       material.onBeforeCompile = source.onBeforeCompile;
       patchLight(material, baked);
+      // skała rzuca cień także przednią stroną, inaczej przy jej stopie zostaje jasna kreska
+      if (material.name.startsWith('piaskowiec')) material.shadowSide = DoubleSide;
       lit.set(key, material);
     }
     mesh.material = material;

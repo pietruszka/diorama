@@ -19,9 +19,10 @@ nie jest potrzebny do samego spaceru. Po dopisaniu `?debug` do adresu widać lic
 | Polecenie | Co robi |
 |---|---|
 | `blender/build.sh` | buduje całą scenę od zera i renderuje podglądy do `wynik/` |
-| `npm run optimize-model` | kompresuje `wynik/diorama.glb` (36 MB) do `web/public/model/` (5,1 MB) |
+| `npm run optimize-model` | kompresuje `wynik/diorama.glb` (40 MB) do `web/public/model/` (7,2 MB) |
 | `npm run check-walk` | sprawdza bez przeglądarki, że do każdego punktu da się dojść |
 | `npm run build`, `npm run preview` | wersja produkcyjna i jej podgląd pod `localhost:4173` |
+| `npm run compare-light -- pochmurno nastroj=pochmurno` | zdjęcia światła z siedmiu stałych miejsc do `wynik/swiatlo/` |
 | `npm run screenshots` | test i zrzuty z komputera oraz telefonu (przy działającym `preview`, wymaga Chrome) |
 
 Publiczny link do testów na telefonie, przy działającym `preview`:
@@ -50,11 +51,13 @@ blender/
   rocks.py              bryły skał
   boardwalk.py          kładka, platformy, schody, barierki
   trees.py              drzewa, paprocie, trawa, kamienie
+  bake.py               wypala światło nieba i odbite do wierzchołków skał i gruntu
   scene.py              składa wszystko, eksportuje .blend i .glb
   render.py             rendery i porównanie ze zdjęciem
 web/src/
   main.ts               pętla klatek i stany: start, spacer, czytanie, pauza
   world.ts              wczytanie modelu, niebo, światło, mgła
+  light.ts, moods.json  nastroje światła i odczyt wypalonego światła
   collision.ts          pytania do siatki kolizji (BVH)
   player.ts             fizyka chodzenia
   input.ts              mysz, klawiatura, dotyk
@@ -101,6 +104,23 @@ pętla: **wejście, fizyka, wyzwalacze, interfejs, obraz**.
   odrzuca od razu całe gałęzie, których gracz nie dotyka.
 - **Pułapka z kompresją**: meshopt zapisuje pozycje jako liczby całkowite. Trzeba je zamienić na
   `Float32`, zanim pomnoży się je przez macierz obiektu. Robi to `CollisionWorld.fromMesh`.
+
+## Światło: dwa nastroje
+
+![Porównanie w korytarzu](wynik/swiatlo/porownanie-korytarz.jpg)
+
+Klawisz **N**, przycisk w rogu albo adres (`?nastroj=pochmurno`, `slonce`, `dawne`) zmienia światło w miejscu.
+To wersje robocze do wyboru, a `dawne` zostało tylko do porównań (z nową fakturą skał i cieniami).
+
+- **Wypalanie** to policzenie światła raz, powoli, w Blenderze (`bake.py`) i zapisanie wyniku w modelu.
+  Każdy wierzchołek skał i gruntu wie, ile nieba widzi i ile światła odbija się od sąsiednich skał.
+  Dlatego korytarze ciemnieją w głąb. Drzewa też zasłaniają niebo.
+- **Niebo** jest liczone wzorem, bez zdjęcia. Liczby są w `moods.json`, wspólnym dla przeglądarki i Blendera.
+  Po zmianie `horizon`, `zenith`, `power`, `skyLevel`, `ground`, `sun`, `sunColor` lub `sunDirection`
+  trzeba wypalić światło od nowa. `exposure`, `fog`, `clouds`, `glow` i `fill` działają od razu.
+- **Słońce** świeci na żywo. Mapa cieni jest rysowana od nowa tylko po przejściu kilku metrów.
+- **Kładka i rośliny** nie mają wypalonego światła. Dostają światło nieba przyciemnione tak jak grunt pod nimi.
+- `fill` to mała dolewka światła w najgłębszym cieniu. Nie wynika z fizyki, tylko z czytelności.
 
 ## Etap 3: jak działają wyzwalacze
 

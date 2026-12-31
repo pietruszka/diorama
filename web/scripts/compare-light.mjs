@@ -2,11 +2,13 @@
  * Zdjęcia porównawcze światła: zawsze te same miejsca i ten sam kierunek patrzenia.
  *   npm run compare-light -- przed            zapisuje wynik/swiatlo/przed-<miejsce>.jpg
  *   npm run compare-light -- slonce "nastroj=slonce"   to samo z parametrem w adresie
- * Wymaga działającego `npm run preview`.
+ *   npm run compare-light -- zestaw            składa serie obok siebie: porownanie-<miejsce>.jpg
+ * Zdjęcia wymagają działającego `npm run preview`.
  */
 import { mkdir } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
+import sharp from 'sharp';
 
 const [label, query = ''] = process.argv.slice(2);
 if (!label) throw new Error('Podaj nazwę serii, np. "przed"');
@@ -23,6 +25,20 @@ const SPOTS = {
   mech: [44.4, 12.7, 1.6, 47.6, 9.2, 2.4],
   las: [112.6, 31.2, 1.2, 117, 22, 5],
 };
+
+if (label === 'zestaw') {
+  const W = 960, H = 600, BAR = 44;
+  const series = [['przed', 'Przed zmianami'], ['pochmurno', 'Pochmurno, lekka mgła'], ['slonce', 'Słońce przez chmury']];
+  await Promise.all(Object.keys(SPOTS).map(async (spot) => {
+    const layers = await Promise.all(series.map(async ([id, title], i) => [
+      { input: await sharp(`${OUT}${id}-${spot}.jpg`).resize(W, H).toBuffer(), left: i * W, top: BAR },
+      { input: Buffer.from(`<svg width="${W}" height="${BAR}"><text x="16" y="30" font-family="Helvetica" font-size="24" fill="#fff">${title}</text></svg>`), left: i * W, top: 0 },
+    ]));
+    await sharp({ create: { width: 3 * W, height: H + BAR, channels: 3, background: '#26301f' } })
+      .composite(layers.flat()).jpeg({ quality: 86 }).toFile(`${OUT}porownanie-${spot}.jpg`);
+  }));
+  process.exit(0);
+}
 
 const browser = await chromium.launch({ channel: process.env.CHANNEL ?? 'chrome', args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist'] });
 const page = await (await browser.newContext({ viewport: { width: 1440, height: 900 } })).newPage();

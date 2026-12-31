@@ -34,6 +34,21 @@ for (const primitive of root.listMeshes().flatMap((m) => m.listPrimitives())) {
   if (name === 'piaskowiec_wierzchy') primitive.setAttribute('COLOR_0', null);
 }
 
+// wypalone światło: jeden bajt na wartość zamiast czterech (pierwiastek chroni ciemne odcienie)
+let baked = 0;
+for (const primitive of root.listMeshes().flatMap((m) => m.listPrimitives())) {
+  for (const name of ['_SWIATLO_A', '_SWIATLO_B']) {
+    const accessor = primitive.getAttribute(name);
+    if (!accessor) continue;
+    const bytes = Uint8Array.from(accessor.getArray(), (v) => Math.round(Math.min(Math.max(v, 0), 1) * 255));
+    // widok nieba jest w obu taki sam, więc w B zostaje stała, która nic nie waży
+    if (name === '_SWIATLO_B') for (let i = 3; i < bytes.length; i += 4) bytes[i] = 255;
+    primitive.setAttribute(name, document.createAccessor().setType('VEC4').setNormalized(true).setArray(bytes).setBuffer(accessor.getBuffer()));
+    baked++;
+  }
+}
+if (!baked) throw new Error('W modelu brakuje wypalonego światła (blender/bake.py)');
+
 const ROCK_NORMAL = /^piaskowiec.*normal/;
 const OTHER_NORMAL = /^(?!piaskowiec)./;
 await document.transform(
