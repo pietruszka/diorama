@@ -25,7 +25,7 @@ import config as cfg
 # oświetla ją niebem przyciemnionym tak jak grunt pod nią, podobnie jak rośliny.
 OBJECTS = ("skaly", "grunt")
 DATA = json.load(open(os.path.join(cfg.ROOT, "web", "src", "mood.json"), encoding="utf-8"))
-CONTACT = .7      # przyciemnienie gruntu przy samej skale (siatka gruntu jest na to za rzadka)
+CONTACT = .85     # przyciemnienie gruntu przy samej skale; resztę cienia styku rysuje gęsta siatka przejść
 GREY = np.array([.2126, .7152, .0722])
 TMP = "wypalanie"
 
@@ -133,6 +133,20 @@ def patch(ob, values, bad):
     return values
 
 
+def smooth(ob, values, rounds=2):
+    """Uśrednia z sąsiadami: ziarno próbek układa się na tafli kałuży w widoczne trójkąty."""
+    me = ob.data
+    e = np.empty(len(me.edges) * 2, np.int32)
+    me.edges.foreach_get("vertices", e)
+    e = e.reshape(-1, 2)
+    a, b = np.r_[e[:, 0], e[:, 1]], np.r_[e[:, 1], e[:, 0]]
+    count = np.maximum(np.bincount(a, minlength=len(values)), 1)[:, None]
+    for _ in range(rounds):
+        around = np.stack([np.bincount(a, c[b], len(values)) for c in values.T], 1) / count
+        values = values * .4 + around * .6
+    return values
+
+
 def joined_tree():
     V, F, n = [], [], 0
     for name in ("skaly", "grunt"):
@@ -157,11 +171,10 @@ class Setup:
         ) for k in keys]
         self.selected = [o for o in bpy.context.view_layer.objects if o.select_get()]
         self.active = bpy.context.view_layer.objects.active
-        self.lights = [(o, o.hide_render) for o in bpy.data.objects if o.type == "LIGHT" or o.name == "kaluze"]
+        self.lights = [(o, o.hide_render) for o in bpy.data.objects if o.type == "LIGHT"]
         # drobna faktura z mapy normalnych dałaby w wierzchołkach przypadkowe plamy
         self.bumps = [(n.inputs["Strength"], n.inputs["Strength"].default_value) for m in bpy.data.materials
                       if m.node_tree for n in m.node_tree.nodes if n.type == "NORMAL_MAP"]
-        # światła, a także tarcze kałuż: leżą tuż nad gruntem i zostawiałyby na nim czarną plamę
         for o, _ in self.lights:
             o.hide_render = True
         for s, _ in self.bumps:
@@ -235,6 +248,7 @@ def store(name, total, parts, tree):
     v = np.c_[np.sqrt(np.clip((raw["niebo"] + raw["odbite"]) / DATA["bakeMax"], 0, 1)), np.clip(raw["widok"], 0, 1)]
     v = patch(ob, v, bad)
     if name == "grunt":      # punkt schowany pod skałą ciągnie światło w dół aż do linii styku
+        v = smooth(ob, v)
         v[bad] *= CONTACT
     for old in ("_SWIATLO", "_SWIATLO_A", "_SWIATLO_B"):
         if old in me.color_attributes:
@@ -248,6 +262,9 @@ def store(name, total, parts, tree):
 
 
 def run(parts=6, samples=128):
+    """DIORAMA_WYPALANIE="1x12" (partie x próbki) skraca próbę; do gotowego modelu zostaw domyślne 6 x 128."""
+    if "DIORAMA_WYPALANIE" in os.environ:
+        parts, samples = map(int, os.environ["DIORAMA_WYPALANIE"].split("x"))
     tree = joined_tree()
     for name in OBJECTS:
         t, total = time.time(), None

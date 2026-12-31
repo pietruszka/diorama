@@ -1,7 +1,8 @@
 /** Świat: model z Blendera, niebo, światło i mgła. */
 import {
-  AgXToneMapping, BackSide, Color, DirectionalLight, DoubleSide, FogExp2, HemisphereLight, InstancedMesh, Mesh, MeshStandardMaterial,
-  NeutralToneMapping, PMREMGenerator, Scene, ShaderMaterial, SphereGeometry, Vector2, Vector3,
+  AgXToneMapping, BackSide, ClampToEdgeWrapping, Color, DirectionalLight, DoubleSide, FogExp2, HemisphereLight, InstancedMesh, LinearFilter, Mesh,
+  MeshStandardMaterial,
+  NeutralToneMapping, PMREMGenerator, Scene, ShaderMaterial, SphereGeometry, TextureLoader, Vector2, Vector3,
   type WebGLRenderer,
 } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -17,16 +18,22 @@ const ZENITH = new Color('#5b8dbd');
 const SUN_RIGHT = new Vector3(0, 1, 0).cross(SUN_DIRECTION).normalize();
 const SUN_UP = SUN_DIRECTION.clone().cross(SUN_RIGHT);
 /** Drobiazgi, które nie rzucają cienia (oszczędność). */
-const NO_SHADOW = /^(paproc|trawa|kamien|grunt|kaluze)/;
+const NO_SHADOW = /^(paproc|trawa|kamien|grunt)/;
 
 export async function loadWorld(scene: Scene, lowPower: boolean, onProgress: (ratio: number) => void): Promise<CollisionWorld> {
   const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
   const url = `${import.meta.env.BASE_URL}model/diorama.glb`;
-  const gltf = await loader.loadAsync(url, (e) => e.total && onProgress(e.loaded / e.total));
+  const [gltf, floor] = await Promise.all([
+    loader.loadAsync(url, (e) => e.total && onProgress(e.loaded / e.total)),
+    new TextureLoader().loadAsync(`${import.meta.env.BASE_URL}model/dno.webp`), // woda i błoto w przejściach
+  ]);
+  floor.flipY = false; // wiersz 0 = północ, jak na mapie
+  floor.wrapS = floor.wrapT = ClampToEdgeWrapping;
+  floor.generateMipmaps = false;
+  floor.minFilter = LinearFilter;
 
   let collision: CollisionWorld | undefined;
   let ground: Mesh | undefined;
-  let puddles: Mesh | undefined;
   const materials = new Map<string, MeshStandardMaterial>();
   const meshes: Mesh[] = [];
   gltf.scene.updateMatrixWorld(true);
@@ -40,7 +47,6 @@ export async function loadWorld(scene: Scene, lowPower: boolean, onProgress: (ra
     meshes.push(object);
     const material = object.material as MeshStandardMaterial;
     if (material.name === 'grunt') ground = object;
-    if (material.name === 'kaluza') puddles = object;
     object.castShadow = !NO_SHADOW.test(object.name) && !NO_SHADOW.test(object.parent?.name ?? '');
     object.receiveShadow = true;
     if (object instanceof InstancedMesh) object.computeBoundingSphere();
@@ -55,11 +61,11 @@ export async function loadWorld(scene: Scene, lowPower: boolean, onProgress: (ra
       .find((m) => m.material.name === name && '_maski' in m.attributes)?.material;
   const walls = masked('piaskowiec_sciany');
   const tops = masked('piaskowiec_wierzchy');
-  if (!collision || !ground || !puddles || !walls?.map || !walls.normalMap || !tops) throw new Error('Model jest niepełny');
+  if (!collision || !ground || !walls?.map || !walls.normalMap || !tops) throw new Error('Model jest niepełny');
   const { map: rock, normalMap: rockNormal } = walls;
   patchRock(walls, rock, rockNormal, false, lowPower);
   patchRock(tops, rock, rockNormal, true, lowPower);
-  patchGround(ground.material as MeshStandardMaterial, puddles);
+  patchGround(ground.material as MeshStandardMaterial, floor);
   // ten sam materiał (np. drewno) bywa na siatkach z wypalonym światłem i bez niego: wtedy dwie wersje
   const lit = new Map<string, MeshStandardMaterial>();
   for (const mesh of meshes) {

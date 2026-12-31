@@ -6,8 +6,8 @@
  * Jedna maska wilgoci steruje naraz barwą, szorstkością i wypukłościami, tak jak w naturze.
  */
 import {
-  DataTexture, LinearFilter, LinearMipmapLinearFilter, Mesh, MeshStandardMaterial, RedFormat, RepeatWrapping, RGBAFormat,
-  Vector3, type Texture, type WebGLProgramParametersWithUniforms,
+  DataTexture, LinearFilter, LinearMipmapLinearFilter, MeshStandardMaterial, RepeatWrapping, RGBAFormat,
+  type Texture, type WebGLProgramParametersWithUniforms,
 } from 'three';
 
 /** Kafelek szumu liczony przy starcie (nic nie waży w pobieraniu). rg = nachylenie mchu, b = wysokość mchu, a = plamy. */
@@ -171,6 +171,7 @@ export function patchRock(material: MeshStandardMaterial, rock: Texture, rockNor
         float m = ledge * (0.52 + (mid - 0.5) * 1.5 + (large - 0.5) * 1.2) * smoothstep(0.03, 0.25, vLight.a);
         m = max(m, green * (0.62 + (mid - 0.5) * 0.8) * smoothstep(-0.1, 0.35, wn.y));
         m = max(m, vMasks.b * smoothstep(-0.25, 0.5, wn.y) * (0.55 + (mid - 0.5) * 1.6));
+        m *= vMasks.a;                                    // a = 0: niska półka, po której się chodzi
         gMoss = clamp((cushion.w * 0.45 + m * 1.5 - gHeight * 0.55 - 0.52) / 0.16, 0.0, 1.0);
         vec3 mossColor = mix(vec3(0.020, 0.030, 0.008), vec3(0.120, 0.150, 0.030), cushion.w * cushion.w * 1.2);
         mossColor = mix(mossColor, mossColor * vec3(1.35, 1.05, 0.75), smoothstep(0.45, 0.75, large));
@@ -187,68 +188,37 @@ export function patchRock(material: MeshStandardMaterial, rock: Texture, rockNor
   };
 }
 
-/** Mapa kałuż: jak daleko do brzegu wody (jasne = woda). Kształty bierzemy z obiektu "kaluze" z Blendera. */
-function puddleMap(puddles: Mesh): DataTexture {
-  const W = 1200, H = 900; // piksel = 10 cm
-  const pixels = new Uint8Array(W * H);
-  const position = puddles.geometry.getAttribute('position');
-  const groups: Vector3[][] = [];
-  for (let i = 0; i < position.count; i++) {
-    const p = new Vector3().fromBufferAttribute(position, i).applyMatrix4(puddles.matrixWorld);
-    // kałuże leżą co najmniej 7 m od siebie, więc bliskie punkty należą do tej samej
-    const group = groups.find((g) => g[0].distanceTo(p) < 3);
-    if (group) group.push(p);
-    else groups.push([p]);
-  }
-  for (const group of groups) {
-    const c = group.reduce((sum, p) => sum.add(p), new Vector3()).divideScalar(group.length);
-    const rim = group.map((p) => ({ a: Math.atan2(p.z - c.z, p.x - c.x), r: Math.hypot(p.x - c.x, p.z - c.z) })).sort((a, b) => a.a - b.a);
-    const radius = (angle: number): number => {
-      const next = rim.findIndex((v) => v.a > angle);
-      const b = rim[next < 0 ? 0 : next], a = rim[(next < 0 ? rim.length : next === 0 ? rim.length : next) - 1];
-      const span = (b.a - a.a + Math.PI * 2) % (Math.PI * 2) || 1;
-      return a.r + (b.r - a.r) * (((angle - a.a + Math.PI * 2) % (Math.PI * 2)) / span);
-    };
-    const px = (c.x + 60) * 10, pz = (c.z + 45) * 10;
-    for (let y = Math.floor(pz - 26); y <= pz + 26; y++) for (let x = Math.floor(px - 26); x <= px + 26; x++) {
-      if (x < 0 || y < 0 || x >= W || y >= H) continue;
-      const dx = (x + 0.5 - px) / 10, dz = (y + 0.5 - pz) / 10;
-      const inside = radius(Math.atan2(dz, dx)) - Math.hypot(dx, dz); // metry od brzegu, dodatnie w wodzie
-      pixels[y * W + x] = Math.max(0, Math.min(255, Math.round((0.6 + inside / 2.5) * 255)));
-    }
-  }
-  const texture = new DataTexture(pixels, W, H, RedFormat);
-  texture.magFilter = texture.minFilter = LinearFilter;
-  texture.needsUpdate = true;
-  return texture;
-}
-
 /**
  * Grunt: mokry przy kałużach i skałach, a w kałużach gładka, brązowa woda.
  * Woda z próchnicą to filtr, nie farba: przepuszcza czerwień, zatrzymuje błękit. Przy brzegu widać więc
  * bursztynowe dno, a na środku, gdzie jest głębiej i dno jest ciemne, woda robi się prawie czarna.
+ *
+ * floor to maska z blender/floor.py: r = głębokość wody od -15 do +15 cm (0,5 = brzeg), g = błoto,
+ * b = odległość od skały / 4 m. Siatka ma w kałuży płaską taflę, a dno i brzeg dorysowuje shader.
  */
-export function patchGround(material: MeshStandardMaterial, puddles: Mesh): void {
-  const map = puddleMap(puddles);
-  puddles.visible = false; // same kształty; wodę rysuje shader gruntu, więc brzeg jest miękki
+export function patchGround(material: MeshStandardMaterial, floor: Texture): void {
   material.customProgramCacheKey = () => 'grunt';
   material.onBeforeCompile = (shader: WebGLProgramParametersWithUniforms) => {
-    Object.assign(shader.uniforms, NOISE, { uPuddles: { value: map } });
+    Object.assign(shader.uniforms, NOISE, { uFloor: { value: floor } });
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform sampler2D uNoise;\nuniform sampler2D uPuddles;\nfloat gWet, gFilm, gWater;')
+      .replace('#include <common>', '#include <common>\nuniform sampler2D uNoise;\nuniform sampler2D uFloor;\nfloat gWet, gFilm, gWater;')
       .replace('#include <color_fragment>', /* glsl */ `#include <color_fragment>
         float blot = texture2D(uNoise, vWorld.xz / 2.3).a;
         float blot2 = texture2D(uNoise, vWorld.xz / 7.9 + 0.4).a;
-        float shore = (texture2D(uPuddles, vWorld.xz / vec2(120.0, 90.0) + 0.5).r - 0.6) * 2.5;
-        shore += (blot - 0.5) * 0.55 + (diffuseColor.g - 0.2) * 0.15;      // poszarpany brzeg
-        gWater = smoothstep(-0.02, 0.05, shore);
-        float mud = 1.0 - smoothstep(0.05, 0.22, vColor.g);                // ciemny kolor z Blendera = błoto przy skałach
-        gWet = max(smoothstep(-0.55, -0.05, shore), mud * smoothstep(0.35, 0.65, blot * 0.6 + blot2 * 0.4) * 0.8);
-        gFilm = smoothstep(-0.16, -0.02, shore);                           // tuż nad wodą błyszczy cienka warstwa wody
+        float grit = texture2D(uNoise, vWorld.xz / 0.55 + 0.2).a;
+        float near = 1.0 - smoothstep(0.004, 0.02, length(fwidth(vWorld.xz)));   // z daleka drobny szum tylko migocze
+        vec4 dno = texture2D(uFloor, vWorld.xz / vec2(120.0, 90.0) + 0.5);
+        // metry nad (-) albo pod (+) wodą; szum to drobne nierówności, na które siatka jest za rzadka
+        float rim = (dno.r - 0.5) * 0.30 + (blot - 0.5) * 0.012 + (grit - 0.5) * 0.006 * near;
+        gWater = smoothstep(-0.0005, 0.0025, rim);
+        gFilm = smoothstep(-0.018, -0.001, rim);                           // tuż nad wodą błyszczy cienka warstwa wody
+        float mud = dno.g * smoothstep(0.25, 0.6, blot * 0.5 + grit * 0.5 + 0.25 * dno.g);
+        gWet = max(smoothstep(-0.055, -0.012, rim), mud * 0.85);
+        diffuseColor.rgb *= mix(vec3(1.0), vec3(0.62, 0.57, 0.52), mud);
         diffuseColor.rgb *= 0.82 + 0.36 * blot2;
         diffuseColor.rgb *= mix(vec3(1.0), vec3(0.55, 0.52, 0.47), gWet);
         if (gWater > 0.0) {
-          float depth = max(shore, 0.0) * 0.14;                            // metry; brzeg opada 1:7
+          float depth = max(rim, 0.0);
           vec3 bed = mix(diffuseColor.rgb, vec3(0.014, 0.0105, 0.0075) * (0.6 + 0.8 * blot), smoothstep(0.0, 0.05, depth));
           vec3 toEye = normalize(cameraPosition - vWorld);
           float slant = sqrt(1.0 - (1.0 - toEye.y * toEye.y) / 1.777);     // cosinus kąta pod wodą, po załamaniu
@@ -261,6 +231,6 @@ export function patchGround(material: MeshStandardMaterial, puddles: Mesh): void
       .replace('#include <lights_physical_fragment>', /* glsl */ `#include <lights_physical_fragment>
         material.specularColor = material.specularColorBlended = vec3(mix(0.04, 0.02, max(gFilm, gWater)));`)
       .replace('#include <normal_fragment_maps>', /* glsl */ `#include <normal_fragment_maps>
-        normal = normalize(mix(normal, (viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz, gWater));`);
+        normal = normalize(mix(normal, (viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz, max(gWater, gFilm * 0.9)));   // cienka woda wygładza ziarno gruntu`);
   };
 }

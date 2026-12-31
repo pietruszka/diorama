@@ -3,6 +3,7 @@
 Mapa wysokości jest wygładzona, więc szczeliny są w niej płytkie. Dlatego:
   * poza skałami grunt ma dokładnie wysokość z mapy,
   * między skałami bierzemy lokalne minimum i ściskamy je w dół, skały stoją jako osobne bryły,
+  * drobny relief przejść (kałuże, półki, wydeptany środek) dokłada floor.py,
   * pod kładką i schodami grunt jest obniżony, żeby nic nie przebijało desek.
 """
 import numpy as np
@@ -58,16 +59,62 @@ def ground_z(x, y):
     return sample(GROUND, x, y)
 
 
-def build(material, rock_distance):
-    """Siatka co 0,75 m. rock_distance(x, y): odległość do najbliższej skały (do barwienia)."""
-    nx, ny = 161, 121
-    X, Y = np.meshgrid(np.linspace(0, cfg.W, nx), np.linspace(0, cfg.H, ny))
-    x, y = X.ravel(), Y.ravel()
+COARSE, FINE = .75, 5             # oczko lasu w metrach i na ile części dzielimy je w przejściach
+
+
+def lattice(dense):
+    """Jedna siatka o dwóch gęstościach. dense[wiersz, kolumna]: czy oczko 0,75 m podzielić na 5 x 5.
+
+    Na granicy gęstości wierzchołki leżą dokładnie na boku dużego oczka, więc nie ma szpar.
+    Zwraca x, y, z na mapie i czworokąty.
+    """
+    ny, nx = dense.shape
+    NX, NY = nx * FINE + 1, ny * FINE + 1
+    x, y = np.meshgrid(np.linspace(0, cfg.W, NX), np.linspace(0, cfg.H, NY))
     z = ground_z(x, y)
-    bx, by = cfg.to_blender(x, y)
+    d = np.pad(dense, 1)
+    f = np.arange(1, FINE) / FINE
+    for r, c in np.argwhere(d[:-1, 1:-1] != d[1:, 1:-1]):         # poziome boki między gęstym a rzadkim
+        a = z[r * FINE, [c * FINE, (c + 1) * FINE]]
+        z[r * FINE, c * FINE + 1:(c + 1) * FINE] = a[0] * (1 - f) + a[1] * f
+    for r, c in np.argwhere(d[1:-1, :-1] != d[1:-1, 1:]):         # pionowe
+        a = z[[r * FINE, (r + 1) * FINE], c * FINE]
+        z[r * FINE + 1:(r + 1) * FINE, c * FINE] = a[0] * (1 - f) + a[1] * f
+
+    def quads(r, c, k):
+        a = r * NX + c
+        return np.stack([a, a + k * NX, a + k * NX + k, a + k], 1)
+    r, c = np.argwhere(~dense).T
+    q = [quads(r * FINE, c * FINE, FINE)]
+    r, c = np.argwhere(np.kron(dense, np.ones((FINE, FINE), bool))).T
+    q = np.vstack(q + [quads(r, c, 1)])
+    used, q = np.unique(q, return_inverse=True)
+    return x.ravel()[used], y.ravel()[used], z.ravel()[used], q.reshape(-1, 4)
+
+
+def dense_cells(needed, cell):
+    """Które oczka 0,75 m dotykają miejsc, gdzie potrzebny jest drobny relief."""
+    ny, nx = round(cfg.H / COARSE), round(cfg.W / COARSE)
+    out = np.zeros((ny, nx), bool)
+    i, j = np.argwhere(needed).T
+    out[np.minimum((i + .5) * cell / COARSE, ny - 1).astype(int), np.minimum((j + .5) * cell / COARSE, nx - 1).astype(int)] = True
+    return out
+
+
+def collision():
+    """Rzadsza podłoga (co 0,5 m) dla fizyki: stopy nie potrzebują drobnych nierówności."""
+    nx, ny = round(cfg.W * 2) + 1, round(cfg.H * 2) + 1
+    x, y = np.meshgrid(np.linspace(0, cfg.W, nx), np.linspace(0, cfg.H, ny))
+    x, y = x.ravel(), y.ravel()
     i = np.arange(nx * ny).reshape(ny, nx)
-    a, b, c, d = i[:-1, :-1].ravel(), i[1:, :-1].ravel(), i[1:, 1:].ravel(), i[:-1, 1:].ravel()
-    faces = np.stack([a, b, c, d], 1)
+    f = np.stack([i[:-1, :-1], i[1:, :-1], i[1:, 1:], i[:-1, 1:]], -1).reshape(-1, 4)
+    return np.stack([*cfg.to_blender(x, y), ground_z(x, y)], 1), f
+
+
+def build(material, rock_distance, dense):
+    """Siatka gruntu: w lesie co 0,75 m, w przejściach co 15 cm. rock_distance(x, y) służy do barwienia."""
+    x, y, z, faces = lattice(dense)
+    bx, by = cfg.to_blender(x, y)
 
     # barwa: mech, igliwie, ziemia na ścieżkach, ciemne błoto przy skałach
     p = np.stack([x, y, np.zeros_like(x)], -1)
@@ -92,4 +139,4 @@ def build(material, rock_distance):
     me.materials.append(material)
     ob = bpy.data.objects.new("grunt", me)
     bpy.context.scene.collection.objects.link(ob)
-    return ob, np.stack([bx, by, z], 1), faces
+    return ob

@@ -1,5 +1,6 @@
 /**
  * Zmniejsza wynik/diorama.glb do web/public/model/diorama.glb.
+ * Maska wody i błota (blender/floor.py) -> web/public/model/dno.webp, bezstratnie.
  * Tekstury -> AVIF do 2048 px, siatki -> meshopt. Instancje i nazwa "collision" zostają.
  */
 import { stat } from 'node:fs/promises';
@@ -7,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { Logger, NodeIO } from '@gltf-transform/core';
 import { ALL_EXTENSIONS, EXTMeshGPUInstancing, EXTTextureAVIF } from '@gltf-transform/extensions';
 import { dedup, meshopt, prune, textureCompress, weld } from '@gltf-transform/functions';
-import { MeshoptEncoder, MeshoptDecoder } from 'meshoptimizer';
+import { MeshoptEncoder, MeshoptDecoder, MeshoptSimplifier } from 'meshoptimizer';
 import sharp from 'sharp';
 
 const ROCK_QUALITY = 62;
@@ -16,6 +17,7 @@ const output = fileURLToPath(new URL('../public/model/diorama.glb', import.meta.
 
 await MeshoptEncoder.ready;
 await MeshoptDecoder.ready;
+await MeshoptSimplifier.ready;
 const io = new NodeIO()
   .registerExtensions(ALL_EXTENSIONS)
   .registerDependencies({ 'meshopt.encoder': MeshoptEncoder, 'meshopt.decoder': MeshoptDecoder });
@@ -45,9 +47,27 @@ for (const primitive of root.listMeshes().flatMap((m) => m.listPrimitives())) {
 }
 tops.getBaseColorTextureInfo().setTexCoord(0);
 tops.setNormalTexture(null);
-// kałuże: potrzebny jest sam kształt
-for (const primitive of root.listNodes().find((n) => n.getName() === 'kaluze').getMesh().listPrimitives()) {
-  for (const name of primitive.listSemantics()) if (name !== 'POSITION') primitive.setAttribute(name, null);
+await sharp(fileURLToPath(new URL('../../build/tekstury/dno.png', import.meta.url))).removeAlpha()
+  .webp({ lossless: true, effort: 6 }).toFile(fileURLToPath(new URL('../public/model/dno.webp', import.meta.url)));
+
+// Grunt: usuwamy trójkąty tam, gdzie jest płasko. Kształt może się zmienić o 6 mm; barwa i światło też
+// się liczą, żeby nie zniknęły cienie. Brzegi (styk gęstej i rzadkiej siatki) zostają bez zmian.
+{
+  const primitive = root.listNodes().find((n) => n.getName() === 'grunt').getMesh().listPrimitives()[0];
+  const position = primitive.getAttribute('POSITION');
+  const extra = ['NORMAL', 'COLOR_0', '_SWIATLO'].map((n) => primitive.getAttribute(n));
+  const weights = [0.15, 0.15, 0.15, 0.25, 0.25, 0.25, 1.5, 1.5, 1.5, 1.5];
+  const values = new Float32Array(position.getCount() * weights.length);
+  const e = [];
+  for (let i = 0; i < position.getCount(); i++) {
+    let c = i * weights.length;
+    for (const [k, a] of extra.entries()) { a.getElement(i, e); for (let j = 0; j < (k === 2 ? 4 : 3); j++) values[c++] = e[j]; }
+  }
+  const before = Uint32Array.from(primitive.getIndices().getArray());
+  const [after, error] = MeshoptSimplifier.simplifyWithAttributes(
+    before, Float32Array.from(position.getArray()), 3, values, weights.length, weights.map((w) => w * 0.05), null, 0, 0.006, ['LockBorder', 'ErrorAbsolute']);
+  primitive.getIndices().setArray(after);
+  console.log(`grunt: ${before.length / 3} -> ${after.length / 3} trójkątów, błąd ${(error * 1000).toFixed(1)} mm`);
 }
 
 // wypalone światło i maski: jeden bajt na wartość zamiast czterech (pierwiastek chroni ciemne odcienie)
@@ -86,7 +106,7 @@ await document.transform(
   weld(),
   textureCompress({ encoder: sharp, targetFormat: 'avif', resize: [2048, 2048], quality: 50, slots: /^(?!normalTexture)/ }),
   textureCompress({ encoder: sharp, targetFormat: 'avif', resize: [512, 512], quality: 55, slots: /normalTexture/, pattern: OTHER_NORMAL }),
-  meshopt({ encoder: MeshoptEncoder, level: 'high' }),
+  meshopt({ encoder: MeshoptEncoder, level: 'high', quantizePosition: 16 }) // przy 14 bitach tafla wody skakałaby co 7 mm,
 );
 await io.write(output, document);
 
