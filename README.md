@@ -132,7 +132,11 @@ Shader to mały program, który karta graficzna uruchamia dla każdego piksela. 
   nierówności naraz. W Blenderze malujemy tylko suchy kamień, więc nic nie ciemnieje dwa razy.
 - **Glony** to cienki nalot nisko na ścianach. **Mech** to osobna, matowa i wypukła warstwa na półkach
   i wierzchach. Najpierw wypełnia zagłębienia. Ze zdjęcia z góry bierzemy tylko to, gdzie rośnie.
-- **Kałuże** rysuje shader gruntu: gładka, ciemna woda odbija niebo, a brzeg jest mokry i nieregularny.
+- **Kałuże** rysuje shader gruntu. Woda jest przezroczysta i brązowa: przy brzegu widać dno, na środku robi się
+  ciemna. Odbija niebo tylko tam, gdzie nie zasłania go skała. Prawdziwego odbicia skał jeszcze nie ma.
+
+  ![Kałuże przed i po](wynik/swiatlo/porownanie-kaluze.jpg)
+
 - **Telefon** dostaje prostszą wersję: dwa rzuty zamiast trzech i bez drobnych szczegółów z bliska.
   `?lekko` włącza ją na komputerze.
 - Faktura piaskowca powstaje w `textures.py`. Nie ma w niej cudzych zdjęć.

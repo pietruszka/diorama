@@ -223,7 +223,11 @@ function puddleMap(puddles: Mesh): DataTexture {
   return texture;
 }
 
-/** Grunt: mokry przy kałużach i skałach, a w kałużach gładka, ciemna woda, która odbija niebo. */
+/**
+ * Grunt: mokry przy kałużach i skałach, a w kałużach gładka, brązowa woda.
+ * Woda z próchnicą to filtr, nie farba: przepuszcza czerwień, zatrzymuje błękit. Przy brzegu widać więc
+ * bursztynowe dno, a na środku, gdzie jest głębiej i dno jest ciemne, woda robi się prawie czarna.
+ */
 export function patchGround(material: MeshStandardMaterial, puddles: Mesh): void {
   const map = puddleMap(puddles);
   puddles.visible = false; // same kształty; wodę rysuje shader gruntu, więc brzeg jest miękki
@@ -231,7 +235,7 @@ export function patchGround(material: MeshStandardMaterial, puddles: Mesh): void
   material.onBeforeCompile = (shader: WebGLProgramParametersWithUniforms) => {
     Object.assign(shader.uniforms, NOISE, { uPuddles: { value: map } });
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform sampler2D uNoise;\nuniform sampler2D uPuddles;\nfloat gWet, gWater;')
+      .replace('#include <common>', '#include <common>\nuniform sampler2D uNoise;\nuniform sampler2D uPuddles;\nfloat gWet, gFilm, gWater;')
       .replace('#include <color_fragment>', /* glsl */ `#include <color_fragment>
         float blot = texture2D(uNoise, vWorld.xz / 2.3).a;
         float blot2 = texture2D(uNoise, vWorld.xz / 7.9 + 0.4).a;
@@ -240,10 +244,22 @@ export function patchGround(material: MeshStandardMaterial, puddles: Mesh): void
         gWater = smoothstep(-0.02, 0.05, shore);
         float mud = 1.0 - smoothstep(0.05, 0.22, vColor.g);                // ciemny kolor z Blendera = błoto przy skałach
         gWet = max(smoothstep(-0.55, -0.05, shore), mud * smoothstep(0.35, 0.65, blot * 0.6 + blot2 * 0.4) * 0.8);
+        gFilm = smoothstep(-0.16, -0.02, shore);                           // tuż nad wodą błyszczy cienka warstwa wody
         diffuseColor.rgb *= 0.82 + 0.36 * blot2;
         diffuseColor.rgb *= mix(vec3(1.0), vec3(0.55, 0.52, 0.47), gWet);
-        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.0095, 0.0080, 0.0055), gWater);`)
-      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(mix(0.96, 0.5, gWet), 0.05, gWater);')
+        if (gWater > 0.0) {
+          float depth = max(shore, 0.0) * 0.14;                            // metry; brzeg opada 1:7
+          vec3 bed = mix(diffuseColor.rgb, vec3(0.014, 0.0105, 0.0075) * (0.6 + 0.8 * blot), smoothstep(0.0, 0.05, depth));
+          vec3 toEye = normalize(cameraPosition - vWorld);
+          float slant = sqrt(1.0 - (1.0 - toEye.y * toEye.y) / 1.777);     // cosinus kąta pod wodą, po załamaniu
+          vec3 passed = exp(-vec3(3.5, 7.5, 22.0) * depth * (1.0 + 1.0 / slant));   // pochłanianie na metr
+          vec3 silt = vec3(0.0060, 0.0048, 0.0032);                         // trochę zawiesiny w wodzie
+          diffuseColor.rgb = mix(diffuseColor.rgb, bed * passed + silt * (1.0 - passed), gWater);
+        }`)
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(mix(mix(0.96, 0.5, gWet), 0.25, gFilm), 0.05, gWater);')
+      // three.js zakłada 4% odbicia na wprost, woda ma 2%: patrząc z góry, widać dno zamiast nieba
+      .replace('#include <lights_physical_fragment>', /* glsl */ `#include <lights_physical_fragment>
+        material.specularColor = material.specularColorBlended = vec3(mix(0.04, 0.02, max(gFilm, gWater)));`)
       .replace('#include <normal_fragment_maps>', /* glsl */ `#include <normal_fragment_maps>
         normal = normalize(mix(normal, (viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz, gWater));`);
   };

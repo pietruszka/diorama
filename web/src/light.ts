@@ -29,6 +29,9 @@ export function skyColors(): { horizon: Color; zenith: Color } {
 /** Wspólne dla wszystkich materiałów. */
 const shared = { uGroundLight: { value: null as DataTexture | null } };
 
+/** Średni kolor skały widzianej w odbiciu tam, gdzie zasłania ona niebo (na oko, liniowo). */
+const ROCK_REFLECTION = '0.17, 0.155, 0.125';
+
 /** Atrybut z Blendera: rgb = pierwiastek ze światła / bakeMax, a = widoczność nieba. */
 export const isBaked = (mesh: Mesh): boolean => '_swiatlo' in mesh.geometry.attributes;
 
@@ -97,7 +100,14 @@ export function patchLight(material: MeshStandardMaterial, baked: boolean): void
             irradiance *= mix(below.r, 1.0, open);
             sky = mix(below.a, 1.0, open);
           #endif
-          radiance *= sky;
+          #ifdef SWIATLO_WYPALONE
+            // ile odbicia trafia w niebo, zależy od kąta i szorstkości; resztę zasłania skała, więc widać w niej skałę
+            float seen = computeSpecularOcclusion(saturate(dot(geometryNormal, geometryViewDir)), sky, material.roughness);
+            vec3 hidden = vec3(${ROCK_REFLECTION}) * vLight.rgb * vLight.rgb * ${mood.bakeMax.toFixed(4)};
+            radiance = mix(hidden, radiance, seen);
+          #else
+            radiance *= sky;
+          #endif
         }
         #endif`);
   };
