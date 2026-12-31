@@ -12,27 +12,85 @@ def lerp(a, b, t):
 SANDSTONE_MEAN = None   # średnia barwa kafla, potrzebna do dopasowania koloru ścian do wierzchów
 
 
-def sandstone():
-    """Piaskowiec 3 x 3 m: jasny i neutralny, drobne ziarno, płytkie wgłębienia, kilka dziurek.
+def _cells(n, count, seed, stretch=1.0):
+    """Komórki Woronoja na kafelku bez szwów: odległość do najbliższego i drugiego punktu oraz nr komórki."""
+    rng = np.random.default_rng(seed)
+    pts = rng.random((count, 2))
+    Y, X = np.mgrid[0:n, 0:n] / n
+    f1, f2, idx = np.full((n, n), 9.0), np.full((n, n), 9.0), np.zeros((n, n), int)
+    for i, (x, y) in enumerate(pts):
+        dx, dy = np.abs(X - x), np.abs(Y - y)
+        d = np.hypot(np.minimum(dx, 1 - dx), np.minimum(dy, 1 - dy) * stretch)
+        near = d < f1
+        f2 = np.where(near, f1, np.minimum(f2, d))
+        f1, idx = np.where(near, d, f1), np.where(near, i, idx)
+    return f1, f2, idx, pts
 
-    Bez regularnych prążków: warstwy i bruzdy są w geometrii, a barwę dają kolory wierzchołków.
-    Druga mapa normalnych (szorstka, wykruszona) jest dla odsłoniętych wierzchów.
+
+def _warp(a, dx, dy):
+    """Przesuwa piksele o (dx, dy). Zaburza proste krawędzie, kafelek dalej się powtarza."""
+    n = a.shape[0]
+    Y, X = np.mgrid[0:n, 0:n]
+    return a[(Y + dy).astype(int) % n, (X + dx).astype(int) % n]
+
+
+def sandstone():
+    """Piaskowiec 3 x 3 m: odłupane płytki, cienkie poziome warstewki, spękania, dziurki i ziarno.
+
+    Zwraca kolor, mapę normalnych i mapę wysokości. Wysokość mówi shaderowi, gdzie są zagłębienia
+    (tam zbiera się woda i mech). Barwa jest neutralna: odcień dają kolory wierzchołków.
     """
     n = 1024
+    w1, w2 = spectral_noise(n, 3.4, 51, lo=2) - .5, spectral_noise(n, 3.4, 52, lo=2) - .5
     base = spectral_noise(n, 2.4, 1, lo=2)
-    grain = spectral_noise(n, 0.2, 2, lo=90)
-    beds = spectral_noise(n, 2.0, 6, lo=2, stretch=(5, 1))                  # ledwo widoczne warstwowanie
-    pits = smoothstep(0.90, 1.0, spectral_noise(n, 1.2, 4, lo=14))
-    rgb = lerp((0.74, 0.715, 0.665), (0.88, 0.855, 0.80), base * 0.6 + beds * 0.4)
-    rgb = rgb * (0.91 + 0.18 * grain[..., None])
-    rgb *= 1 - 0.28 * pits[..., None]
-    h = base * 4 + beds * 1.5 + grain * 0.35 - pits * 1.6
-    knobs = spectral_noise(n, 1.7, 7, lo=5)
-    rough = base * 4 + knobs * 6 + grain * 0.5 - smoothstep(.7, .95, spectral_noise(n, 1.3, 8, lo=9)) * 3
+    grain = spectral_noise(n, 0.3, 2, lo=110)
+    fine = spectral_noise(n, 2.3, 3, lo=14)
+
+    # odłupane płytki: każda komórka ma własną wysokość i lekkie pochylenie, brzegi są ostre
+    def flakes(count, seed, stretch, amount):
+        f1, f2, idx, pts = _cells(n, count, seed, stretch)
+        rng = np.random.default_rng(seed + 1)
+        Y, X = np.mgrid[0:n, 0:n] / n
+        dx, dy = (X - pts[idx, 0] + .5) % 1 - .5, (Y - pts[idx, 1] + .5) % 1 - .5
+        tilt = rng.normal(0, 1, (count, 2))
+        h = rng.random(count)[idx] * .6 + (dx * tilt[idx, 0] + dy * tilt[idx, 1]) * np.sqrt(count) * .35
+        edge = smoothstep(0, .010, f2 - f1)
+        return _warp(h, w1 * amount, w2 * amount), _warp(edge, w1 * amount, w2 * amount)
+    big, big_edge = flakes(26, 61, 1.9, 150)
+    small, _ = flakes(260, 71, 2.6, 60)
+    where = smoothstep(.40, .66, spectral_noise(n, 2.0, 81, lo=3))           # drobne odłupki tylko miejscami
+
+    # warstewki: schodkowy profil w pionie, pofalowany i miejscami zatarty
+    v = (np.mgrid[0:n, 0:n][0] / n * 22 + w1 * 5) % 22
+    k = np.floor(v).astype(int) % 22
+    lamina = np.random.default_rng(91).random(22)[k] + .5 * (v % 1)
+    lam_on = smoothstep(.45, .75, spectral_noise(n, 2.0, 82, lo=2, stretch=(1, 2)))
+
+    # rzadkie dziurki po wypłukanych ziarnach, różnej wielkości
+    f1, _, idx, _ = _cells(n, 420, 101)
+    size = np.random.default_rng(102).random(420) ** 3 * .011 + .002
+    pits = (1 - smoothstep(.55, 1.0, _warp(f1, w2 * 14, w1 * 14) / _warp(size[idx], w2 * 14, w1 * 14))) * \
+        smoothstep(.42, .62, spectral_noise(n, 1.9, 83, lo=2))
+    crack = (1 - big_edge) * smoothstep(.45, .6, spectral_noise(n, 2.0, 84, lo=3))
+
+    h = (base * 1.4 + big * 1.7 + small * where * .9 + lamina * lam_on * .55 + fine * .5
+         + grain * .035 - pits * .8 - crack * .55)
+    lo, hi = np.percentile(h, [.5, 99.5])
+    height = np.clip((h - lo) / (hi - lo), 0, 1)
+    cavity = smoothstep(.02, .30, blur(np.pad(height, 24, mode="wrap"), 7)[24:-24, 24:-24] - height + .06)
+
+    rgb = lerp((0.72, 0.70, 0.66), (0.89, 0.87, 0.825), np.clip(base * .4 + small * where * .25 + fine * .35, 0, 1))
+    rgb = lerp(rgb, rgb * np.array([1.05, .97, .84]), lam_on * lamina * .5)                    # ślad żelaza w warstewkach
+    rgb = rgb * (0.94 + 0.12 * grain[..., None]) * (1 - .38 * cavity[..., None])
+    rgb *= 1 - .35 * np.maximum(pits, crack)[..., None]
+    crust = smoothstep(.66, .74, spectral_noise(n, 2.0, 85, lo=6)) * smoothstep(.35, .6, fine)  # jasne porosty
+    rgb = lerp(rgb, np.array([.86, .88, .82]) * (.9 + .2 * grain[..., None]), crust * .6)
+    # same ziarna dałyby szorstki papier, więc kształt bierzemy z lekko wygładzonej wysokości
+    soft = blur(np.pad(height, 8, mode="wrap"), 1.6)[8:-8, 8:-8]
     global SANDSTONE_MEAN
     SANDSTONE_MEAN = rgb.mean((0, 1))
-    return (save_image("piaskowiec", rgb), save_image("piaskowiec_normal", normal_map(h, 0.75), data=True),
-            save_image("piaskowiec_wierzch_normal", normal_map(rough, 0.75), data=True))
+    save_image("piaskowiec_wysokosc", np.repeat(height[..., None], 3, 2), data=True)
+    return save_image("piaskowiec", rgb), save_image("piaskowiec_normal", normal_map(soft * 34 * .55 + height * 34 * .05, 1.0), data=True)
 
 
 def ground():

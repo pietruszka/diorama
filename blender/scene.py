@@ -12,6 +12,7 @@ import textures                 # noqa: E402
 import terrain                  # noqa: E402
 import rocks                    # noqa: E402
 import trees                    # noqa: E402
+import bake                     # noqa: E402
 from boardwalk import Boardwalk  # noqa: E402
 from common import MeshBuilder, daylight, material, polyline_distance, to_linear  # noqa: E402
 
@@ -121,13 +122,13 @@ def build_ground_and_rocks():
         [([p[:2] for p in l], 1.5) for l in stairs] + [([p[:2] for p in l], 1.2) for l in terr]
 
     # 2. Tekstury i materiały
-    rock, rock_n, rough_n = textures.sandstone()
+    rock, rock_n = textures.sandstone()
     tops, tops_rgb = textures.rock_tops()
     soil, soil_n = textures.ground()
     wood, wood_n = textures.wood()
     tex = dict(leaves=textures.leaves(), fern=textures.fern(), grass=textures.grass())
     wall_mat = material("piaskowiec_sciany", rock, rock_n, .92)
-    top_mat = material("piaskowiec_wierzchy", tops, rough_n, .92, vertex_color=False, photo_uv="Zdjecie")
+    top_mat = material("piaskowiec_wierzchy", tops, rock_n, .92, vertex_color=False, photo_uv="Zdjecie")
     soil_mat = material("grunt", soil, soil_n, 1.0)
     wood_mat = material("drewno", wood, wood_n, .85)
 
@@ -205,7 +206,7 @@ def export():
     bpy.ops.export_scene.gltf(
         filepath=os.path.join(cfg.OUT, "diorama.glb"), export_format="GLB", export_yup=True,
         export_gpu_instances=True, export_apply=False, export_vertex_color="ACTIVE",
-        export_all_vertex_colors=False, export_cameras=False, export_lights=False,
+        export_all_vertex_colors=False, export_attributes=True, export_cameras=False, export_lights=False,
         export_animations=False)
     bpy.ops.wm.save_as_mainfile(filepath=os.path.join(cfg.OUT, "diorama.blend"), compress=True)
 
@@ -214,6 +215,7 @@ def export():
 def main():
     clear()
     build_plants(build_ground_and_rocks())
+    bake.run()
     export()
 
 

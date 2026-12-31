@@ -10,8 +10,10 @@ import os
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 INPUT = os.path.join(ROOT, "wejscie")
-OUT = os.path.join(ROOT, "wynik")            # .blend, .glb i rendery
-TEX = os.path.join(ROOT, "build", "tekstury")  # wypalone PNG (odtwarzalne, poza gitem)
+# DIORAMA_WYNIK=folder: przebieg próbny do osobnego folderu, bez ruszania gotowych plików
+TRIAL = os.environ.get("DIORAMA_WYNIK")
+OUT = os.path.abspath(TRIAL) if TRIAL else os.path.join(ROOT, "wynik")                             # .blend, .glb i rendery
+TEX = os.path.join(OUT, "tekstury") if TRIAL else os.path.join(ROOT, "build", "tekstury")          # PNG, poza gitem
 
 W, H = 120.0, 90.0                 # rozmiar planszy w metrach
 PHOTO_CROP = (130, 99, 1022, 768)  # ten sam kadr, z którego powstała mapa wysokości

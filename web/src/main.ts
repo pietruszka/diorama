@@ -4,7 +4,7 @@
  *   wejście (input) -> fizyka (player) -> wyzwalacze (triggers) -> interfejs (ui) -> obraz
  */
 import './style.css';
-import { NeutralToneMapping, PCFShadowMap, PerspectiveCamera, Scene, Vector3, WebGLRenderer } from 'three';
+import { PCFShadowMap, PerspectiveCamera, Scene, Vector3, WebGLRenderer } from 'three';
 import { Input, isTouchDevice } from './input.ts';
 import { Markers } from './markers.ts';
 import { Player } from './player.ts';
@@ -15,11 +15,12 @@ import { loadWorld, Sky } from './world.ts';
 
 type Mode = 'start' | 'walking' | 'reading' | 'paused';
 
-const debug = new URLSearchParams(location.search).has('debug');
+const params = new URLSearchParams(location.search);
+const debug = params.has('debug');
+/** Prostszy shader skał, mniejsza mapa cieni. ?lekko włącza to także na komputerze, do porównań. */
+const lowPower = isTouchDevice || params.has('lekko');
 const canvas = document.querySelector<HTMLCanvasElement>('#scene')!;
 const renderer = new WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-renderer.toneMapping = NeutralToneMapping; // wyjście w sRGB jest w three.js domyślne
-renderer.toneMappingExposure = 1.15;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = PCFShadowMap;
 
@@ -39,8 +40,8 @@ resize();
 
 async function main(): Promise<void> {
   const ui = new Ui(isTouchDevice);
-  const sky = new Sky(scene, isTouchDevice);
-  const world = await loadWorld(scene, (r) => ui.progress(r)).catch((error: unknown) => {
+  const sky = new Sky(scene, renderer, lowPower, params.get('nastroj') === 'dawne');
+  const world = await loadWorld(scene, lowPower, (r) => ui.progress(r)).catch((error: unknown) => {
     ui.fail('Nie udało się wczytać modelu. Odśwież stronę.');
     throw error;
   });
