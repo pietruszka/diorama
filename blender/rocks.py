@@ -69,8 +69,7 @@ def srgb(hex_):
 
 
 DRY, SHADE, BUFF, SKIN = srgb("D8D0C2"), srgb("9C9586"), srgb("9A886D"), srgb("45413A")
-OCHRE, WET, ALGAE = srgb("8A5F38"), srgb("35372D"), srgb("56633F")
-MOSS, MOSS_DARK, CRUST = srgb("5F7030"), srgb("3A4020"), srgb("AEB8A6")
+OCHRE, CRUST = srgb("8A5F38"), srgb("AEB8A6")
 
 
 def ring_plan(wall, base, full, rng):
@@ -79,7 +78,8 @@ def ring_plan(wall, base, full, rng):
         return [(t, d, 0, 0, a) for t, d, a in
                 ((0, .20, .55), (.15, .16, .7), (.35, .22, .8), (.60, .06, .95), (.82, 0, 1), (1, .05, 1))]
     prof = lambda t: float(np.interp(t, PROFIL_T, PROFIL_D))     # noqa: E731
-    plan = [(0, prof(0), 0, 0, .50), (.05, prof(.05), 0, 0, .62), (.10, prof(.10), 0, 0, .75), (.17, prof(.17), 0, 0, .7)]
+    # przy ziemi pierścienie są gęste, bo tam wypalone światło ma narysować cień styku skały z gruntem
+    plan = [(t, prof(t), 0, 0, a) for t, a in ((0, .50), (.03, .56), (.06, .64), (.10, .75), (.135, .74), (.17, .70))]
     levels = [(i, (z - base) / wall) for i, z in enumerate(BEDS) if .23 < (z - base) / wall < .62]
     for j, (i, t) in enumerate(levels):
         up = levels[j + 1][1] if j + 1 < len(levels) else .655
@@ -97,7 +97,7 @@ def ring_plan(wall, base, full, rng):
 
 def build(top_mat, wall_mat, photo_rgb):
     """Zwraca listę opisów skał (obrys, wysokość) i tworzy obiekt z materiałem ścian i wierzchów."""
-    V, F, UV0, UV1, COL, MAT, info = [], [], [], [], [], [], []
+    V, F, UV0, UV1, COL, MASK, MAT, info = [], [], [], [], [], [], [], []
     base_index = 0
     photo_small = blur(photo_rgb[::4, ::4], 2)
     outlines = [outline(p) for p in ROCKS]
@@ -217,6 +217,14 @@ def build(top_mat, wall_mat, photo_rgb):
             col[j * n:(j + 1) * n] = col[j * n:(j + 1) * n] * (1 - a) + top * a
         bx, by = cfg.to_blender(P[:, 0], P[:, 1])
         V.append(np.c_[bx, by, P[:, 2]])
+        # _MASKI: r = pierwiastek z (metry nad gruntem / 10), g = głębokość bruzdy, b = skała z mchem
+        mask = np.zeros((len(P), 4))
+        mask[:, 0] = np.sqrt(np.clip((P[:, 2] - np.append(np.tile(ground, m), ground.mean())) / 10, 0, 1))
+        for j in range(nw + 1):
+            mask[j * n:(j + 1) * n, 1] = 1 - np.reshape(shade[j], -1)
+        mask[:, 2] = k == cfg.MOSSY_ROCK
+        mask[:, 3] = 1
+        MASK.append(mask)
         F += [tuple(v + base_index for v in f) for f in faces]
         UV0 += uv0
         UV1 += uv1
@@ -238,6 +246,8 @@ def build(top_mat, wall_mat, photo_rgb):
     me.uv_layers.new(name="Zdjecie").data.foreach_set("uv", np.array(UV1).ravel())
     me.color_attributes.new("Color", "FLOAT_COLOR", "POINT").data.foreach_set(
         "color", np.hstack([COL, np.ones((len(COL), 1))]).ravel())
+    me.color_attributes.new("_MASKI", "FLOAT_COLOR", "POINT").data.foreach_set("color", np.vstack(MASK).ravel())
+    me.color_attributes.active_color = me.color_attributes["Color"]
     me.materials.append(wall_mat)
     me.materials.append(top_mat)
     me.polygons.foreach_set("material_index", MAT)
@@ -248,9 +258,9 @@ def build(top_mat, wall_mat, photo_rgb):
 
 
 def paint(q, ring, shade, ground, wall, k, full):
-    """Barwa jednego pierścienia: szary kamień, a na nim osobno glony, mech, wilgoć i zacieki."""
+    """Barwa suchego kamienia w jednym pierścieniu. Wilgoć, glony i mech dokłada dopiero shader
+    w przeglądarce (web/src/rock.ts) z atrybutu _MASKI, żeby nic nie było przyciemnione dwa razy."""
     t = ring[0]
-    up = q[:, 2] - ground                                   # metry nad ziemią
     xy = np.c_[q[:, :2], np.full(len(q), k * 1.7)]
     n1, n2, n3 = noise3(q + 5, .55), noise3(q + 40, 1.1), noise3(xy, 1.6)
 
@@ -264,21 +274,8 @@ def paint(q, ring, shade, ground, wall, k, full):
     if full:
         c = over(c, BUFF, np.full(len(q), .7 * (.66 < t < .74)))                                  # sucho pod czapą
         c = over(c, CRUST, smoothstep(.35, .65, n3) * .5 * (.74 < t < 1))                         # pionowe zacieki
-    # glony: cienki nalot na dole, z poszarpaną górną granicą
-    top = min(1.7, .33 * wall) + .7 * n3 + .4 * n2
-    c = over(c, ALGAE, (1 - smoothstep(top - .4, top + .7, up)) * (.72 + .25 * n1))
-    if full and ring[4] > .9 and .3 < t < .64:                # ramiona poduszek
-        c = over(c, ALGAE, smoothstep(.1, .5, n2) * .3)
-    wet = min(.45, .12 * wall) + .25 * n3
-    c = over(c, WET, (1 - smoothstep(wet, wet + .7, up)) * .9)
-    # mech: tylko tam, gdzie ma na czym usiąść (rant wierzchu, brzeg stopy)
-    if t > .98:
-        c = over(c, MOSS, smoothstep(.12, .38, n1 * .6 + n2 * .6) * .9)
-    elif t <= .11:
-        c = over(c, MOSS_DARK * 1.3, smoothstep(.15, .4, n2) * .8)
-    if k == cfg.MOSSY_ROCK:
-        c = over(c, MOSS, smoothstep(-.1, .3, noise3(q + 5, .9)) * .8)
-    return c * np.reshape(shade, (-1, 1))
+    # bruzdy lekko przybrudzone; właściwy cień w nich liczy wypalone światło
+    return c * (.72 + .28 * np.reshape(shade, (-1, 1)))
 
 
 def distance_fn(info, key="outline"):

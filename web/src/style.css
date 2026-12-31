@@ -40,10 +40,6 @@ dd { margin: 0; }
 #start-button, #card-close { background: var(--moss); color: #fff; border-radius: 4px; padding: 12px 24px; font-weight: 600; min-height: 46px; }
 #start-button:disabled { background: #8c9484; cursor: progress; }
 
-#mood {
-  position: fixed; right: 12px; top: 12px; z-index: 1; min-height: 44px; padding: 8px 14px; border-radius: 4px;
-  background: #f3eee2d9; font-size: .88rem;
-}
 #prompt {
   position: fixed; left: 50%; bottom: 15vh; transform: translateX(-50%); white-space: nowrap;
   background: #f3eee2e8; border-radius: 4px; padding: 12px 20px; min-height: 46px; animation: rise .45s ease-out;

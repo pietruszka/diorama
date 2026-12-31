@@ -1,0 +1,17 @@
+{
+  "_opis": "Wspólne dla przeglądarki (src/light.ts, src/world.ts) i wypalania w Blenderze. Niebo w kierunku d: mix(horyzont, zenit, max(d.y,0)^potega) * poziom. poziom dobrany tak, że biała pozioma płaszczyzna ma jasność skyLevel. Kolory liniowe. fill: mała dolewka światła w najgłębszym cieniu (nie z fizyki, tylko dla czytelności korytarzy).",
+  "sunDirection": [-0.42, 0.72, 0.5],
+  "bakeMax": 1.25,
+  "ground": [0.16, 0.14, 0.1],
+  "horizon": [0.4, 0.41, 0.42],
+  "zenith": [1, 1.02, 1.06],
+  "power": 1,
+  "skyLevel": 1,
+  "sun": 0.5,
+  "sunColor": [1, 0.97, 0.92],
+  "exposure": 2,
+  "fog": 0.01,
+  "clouds": 0.12,
+  "glow": 0.05,
+  "fill": 0.03
+}

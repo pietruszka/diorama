@@ -122,13 +122,13 @@ def build_ground_and_rocks():
         [([p[:2] for p in l], 1.5) for l in stairs] + [([p[:2] for p in l], 1.2) for l in terr]
 
     # 2. Tekstury i materiały
-    rock, rock_n, rough_n = textures.sandstone()
+    rock, rock_n = textures.sandstone()
     tops, tops_rgb = textures.rock_tops()
     soil, soil_n = textures.ground()
     wood, wood_n = textures.wood()
     tex = dict(leaves=textures.leaves(), fern=textures.fern(), grass=textures.grass())
     wall_mat = material("piaskowiec_sciany", rock, rock_n, .92)
-    top_mat = material("piaskowiec_wierzchy", tops, rough_n, .92, vertex_color=False, photo_uv="Zdjecie")
+    top_mat = material("piaskowiec_wierzchy", tops, rock_n, .92, vertex_color=False, photo_uv="Zdjecie")
     soil_mat = material("grunt", soil, soil_n, 1.0)
     wood_mat = material("drewno", wood, wood_n, .85)
 

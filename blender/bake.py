@@ -1,7 +1,6 @@
 """Wypala światło nieba i światło odbite do wierzchołków skał i gruntu.
 
-Wynik to dwa atrybuty, po jednym na nastrój (liczby nieba i słońca: web/src/moods.json):
-  _SWIATLO_A  pochmurno, _SWIATLO_B  słońce
+Wynik to atrybut _SWIATLO (liczby nieba i słońca: web/src/mood.json):
   rgb = pierwiastek(światło / bakeMax), a = jaka część nieba jest widoczna (0..1)
 
 Pułapki:
@@ -25,7 +24,8 @@ import config as cfg
 # Kładki tu nie ma: końce desek i poręczy tkwią w słupkach, więc wychodziłyby czarne. Przeglądarka
 # oświetla ją niebem przyciemnionym tak jak grunt pod nią, podobnie jak rośliny.
 OBJECTS = ("skaly", "grunt")
-DATA = json.load(open(os.path.join(cfg.ROOT, "web", "src", "moods.json"), encoding="utf-8"))
+DATA = json.load(open(os.path.join(cfg.ROOT, "web", "src", "mood.json"), encoding="utf-8"))
+CONTACT = .7      # przyciemnienie gruntu przy samej skale (siatka gruntu jest na to za rzadka)
 GREY = np.array([.2126, .7152, .0722])
 TMP = "wypalanie"
 
@@ -152,15 +152,16 @@ class Setup:
         sc = bpy.context.scene
         self.saved = [(o, k, getattr(o, k)) for o, keys in (
             (sc.render, ("engine",)), (sc, ("world",)),
-            (sc.cycles, ("samples", "max_bounces", "diffuse_bounces", "use_adaptive_sampling", "device")),
+            (sc.cycles, ("samples", "max_bounces", "diffuse_bounces", "use_adaptive_sampling", "device", "seed")),
             (sc.render.bake, ("use_pass_color", "use_pass_direct", "use_pass_indirect", "target")),
         ) for k in keys]
         self.selected = [o for o in bpy.context.view_layer.objects if o.select_get()]
         self.active = bpy.context.view_layer.objects.active
-        self.lights = [(o, o.hide_render) for o in bpy.data.objects if o.type == "LIGHT"]
+        self.lights = [(o, o.hide_render) for o in bpy.data.objects if o.type == "LIGHT" or o.name == "kaluze"]
         # drobna faktura z mapy normalnych dałaby w wierzchołkach przypadkowe plamy
         self.bumps = [(n.inputs["Strength"], n.inputs["Strength"].default_value) for m in bpy.data.materials
                       if m.node_tree for n in m.node_tree.nodes if n.type == "NORMAL_MAP"]
+        # światła, a także tarcze kałuż: leżą tuż nad gruntem i zostawiałyby na nim czarną plamę
         for o, _ in self.lights:
             o.hide_render = True
         for s, _ in self.bumps:
@@ -201,53 +202,56 @@ class Setup:
         bpy.context.view_layer.objects.active = self.active
 
 
-def bake_object(name, samples):
-    """Trzy wypalenia nieba i jedno słońca. Zwraca słownik surowych wyników."""
+def bake_object(name, samples, seed=0):
+    """Dwa wypalenia nieba i jedno odbitego słońca. Zwraca słownik surowych wyników."""
     ob, sc = bpy.data.objects[name], bpy.context.scene
-    sc.cycles.samples = samples
     raw = {}
     with Setup() as s:
-        def sky(world, direct, indirect):
+        sc.cycles.samples, sc.cycles.seed = samples, seed
+
+        def light(world, direct, indirect):
             sc.world = world
             return bake_pass(ob, direct, indirect)
-        raw["widok"] = sky(make_world((1, 1, 1), (1, 1, 1), 1, (0, 0, 0)), True, False)[:, 0]
-        for key, mood in DATA["moods"].items():
-            h, z = sky_colors(mood)
-            raw[key] = sky(make_world(h, z, mood["power"], np.array(DATA["ground"]) * (h[1] + z[1])), True, True)
-        sun = DATA["moods"]["slonce"]
-        s.sun.data.energy, s.sun.data.color = sun["sun"], sun["sunColor"]
+        raw["widok"] = light(make_world((1, 1, 1), (1, 1, 1), 1, (0, 0, 0)), True, False)[:, 0]
+        h, z = sky_colors(DATA)
+        raw["niebo"] = light(make_world(h, z, DATA["power"], np.array(DATA["ground"]) * (h[1] + z[1])), True, True)
+        s.sun.data.energy, s.sun.data.color = DATA["sun"], DATA["sunColor"]
         s.sun.hide_render = False
-        raw["odbite"] = sky(make_world((0, 0, 0), (0, 0, 0), 1, (0, 0, 0)), False, True)
+        raw["odbite"] = light(make_world((0, 0, 0), (0, 0, 0), 1, (0, 0, 0)), False, True)
     return raw
 
 
-def store(name, raw, tree):
-    """Łata zakopane wierzchołki, dodaje odbite słońce i zapisuje atrybuty _SWIATLO_A i _SWIATLO_B."""
+def add(total, raw):
+    """Sumuje kolejne partie próbek (każda z innym ziarnem), żeby okno Blendera nie stało długo."""
+    return raw if total is None else {k: total[k] + raw[k] for k in raw}
+
+
+def store(name, total, parts, tree):
+    """Łata zakopane wierzchołki, dodaje odbite słońce i zapisuje atrybut _SWIATLO."""
     ob = bpy.data.objects[name]
-    me, moods = ob.data, DATA["moods"]
-    domain = me.color_attributes["Color"].domain
+    me = ob.data
+    raw = {k: v / parts for k, v in total.items()}
     bad = buried(ob, tree, raw["widok"])
-    share = moods["pochmurno"]["sun"] / moods["slonce"]["sun"]
-    light = {"A": raw["pochmurno"] + raw["odbite"] * share, "B": raw["slonce"] + raw["odbite"]}
-    for key, rgb in light.items():
-        v = np.c_[np.sqrt(np.clip(rgb / DATA["bakeMax"], 0, 1)), np.clip(raw["widok"], 0, 1)]
-        v = patch(ob, v, bad)
-        attr = "_SWIATLO_" + key
-        if attr in me.color_attributes:
-            me.color_attributes.remove(me.color_attributes[attr])
-        me.color_attributes.new(attr, "FLOAT_COLOR", domain).data.foreach_set("color", v.astype(np.float32).ravel())
-        light[key] = v
+    v = np.c_[np.sqrt(np.clip((raw["niebo"] + raw["odbite"]) / DATA["bakeMax"], 0, 1)), np.clip(raw["widok"], 0, 1)]
+    v = patch(ob, v, bad)
+    if name == "grunt":      # punkt schowany pod skałą ciągnie światło w dół aż do linii styku
+        v[bad] *= CONTACT
+    for old in ("_SWIATLO", "_SWIATLO_A", "_SWIATLO_B"):
+        if old in me.color_attributes:
+            me.color_attributes.remove(me.color_attributes[old])
+    me.color_attributes.new("_SWIATLO", "FLOAT_COLOR", "POINT").data.foreach_set("color", v.astype(np.float32).ravel())
     me.color_attributes.active_color = me.color_attributes["Color"]
     me.update()
     q = [5, 50, 95]
-    print(f"{name}: naprawione {int(bad.sum())} z {len(v)}, widok nieba {np.percentile(light['A'][:, 3], q).round(3)}, "
-          f"A {np.percentile((light['A'][:, :3] ** 2 * DATA['bakeMax']) @ GREY, q).round(3)}, "
-          f"B {np.percentile((light['B'][:, :3] ** 2 * DATA['bakeMax']) @ GREY, q).round(3)}")
+    print(f"{name}: naprawione {int(bad.sum())} z {len(v)}, widok nieba {np.percentile(v[:, 3], q).round(3)}, "
+          f"światło {np.percentile((v[:, :3] ** 2 * DATA['bakeMax']) @ GREY, q).round(3)}")
 
 
-def run(samples=256):
+def run(parts=6, samples=128):
     tree = joined_tree()
     for name in OBJECTS:
-        t = time.time()
-        store(name, bake_object(name, samples), tree)
+        t, total = time.time(), None
+        for seed in range(parts):
+            total = add(total, bake_object(name, samples, seed))
+        store(name, total, parts, tree)
         print(f"   {time.time() - t:.0f} s")

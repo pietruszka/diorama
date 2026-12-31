@@ -48,7 +48,7 @@ page.on('pageerror', (e) => (failed = true, console.log('wyjątek:', e.message))
 await page.goto(`${process.env.URL ?? 'http://localhost:4173'}/?debug&${query}`);
 await page.waitForSelector('#start-button:enabled', { timeout: 60000 });
 await page.click('#start-button');
-await page.addStyleTag({ content: '#prompt, #mood, #crosshair, #debug { display: none !important }' });
+await page.addStyleTag({ content: '#prompt, #crosshair, #debug { display: none !important }' });
 for (const [name, spot] of Object.entries(SPOTS)) {
   const aim = () => page.evaluate(([x, y, h, tx, ty, th]) => {
     const { player } = window.diorama;

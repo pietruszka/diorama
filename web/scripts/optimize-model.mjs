@@ -1,15 +1,16 @@
 /**
  * Zmniejsza wynik/diorama.glb do web/public/model/diorama.glb.
- * Tekstury -> WebP do 2048 px, siatki -> meshopt. Instancje i nazwa "collision" zostają.
+ * Tekstury -> AVIF do 2048 px, siatki -> meshopt. Instancje i nazwa "collision" zostają.
  */
 import { stat } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { Logger, NodeIO } from '@gltf-transform/core';
-import { ALL_EXTENSIONS, EXTMeshGPUInstancing } from '@gltf-transform/extensions';
+import { ALL_EXTENSIONS, EXTMeshGPUInstancing, EXTTextureAVIF } from '@gltf-transform/extensions';
 import { dedup, meshopt, prune, textureCompress, weld } from '@gltf-transform/functions';
 import { MeshoptEncoder, MeshoptDecoder } from 'meshoptimizer';
 import sharp from 'sharp';
 
+const ROCK_QUALITY = 62;
 const input = fileURLToPath(new URL('../../wynik/diorama.glb', import.meta.url));
 const output = fileURLToPath(new URL('../public/model/diorama.glb', import.meta.url));
 
@@ -27,38 +28,60 @@ for (const primitive of root.listNodes().find((n) => n.getName() === 'collision'
   for (const name of primitive.listSemantics()) if (name !== 'POSITION') primitive.setAttribute(name, null);
 }
 
-// zdjęcie z góry leży tylko na wierzchach, a kolory wierzchołków barwią tylko ściany
+// Shader rzutuje fakturę skał ze współrzędnych świata, więc ściany nie potrzebują UV. Wierzchy mają
+// tylko UV zdjęcia z góry (jako pierwsze), a kolory wierzchołków barwią tylko ściany.
+const materials = Object.fromEntries(root.listMaterials().map((m) => [m.getName(), m]));
+const { piaskowiec_sciany: walls, piaskowiec_wierzchy: tops } = materials;
 for (const primitive of root.listMeshes().flatMap((m) => m.listPrimitives())) {
-  const name = primitive.getMaterial()?.getName();
-  if (name === 'piaskowiec_sciany') primitive.setAttribute('TEXCOORD_1', null);
-  if (name === 'piaskowiec_wierzchy') primitive.setAttribute('COLOR_0', null);
+  if (primitive.getMaterial() === walls && primitive.getAttribute('_MASKI')) {
+    primitive.setAttribute('TEXCOORD_0', null);
+    primitive.setAttribute('TEXCOORD_1', null);
+  }
+  if (primitive.getMaterial() === tops) {
+    primitive.setAttribute('TEXCOORD_0', primitive.getAttribute('TEXCOORD_1'));
+    primitive.setAttribute('TEXCOORD_1', null);
+    primitive.setAttribute('COLOR_0', null);
+  }
+}
+tops.getBaseColorTextureInfo().setTexCoord(0);
+tops.setNormalTexture(null);
+// kałuże: potrzebny jest sam kształt
+for (const primitive of root.listNodes().find((n) => n.getName() === 'kaluze').getMesh().listPrimitives()) {
+  for (const name of primitive.listSemantics()) if (name !== 'POSITION') primitive.setAttribute(name, null);
 }
 
-// wypalone światło: jeden bajt na wartość zamiast czterech (pierwiastek chroni ciemne odcienie)
+// wypalone światło i maski: jeden bajt na wartość zamiast czterech (pierwiastek chroni ciemne odcienie)
 let baked = 0;
 for (const primitive of root.listMeshes().flatMap((m) => m.listPrimitives())) {
-  for (const name of ['_SWIATLO_A', '_SWIATLO_B']) {
+  for (const name of ['_SWIATLO', '_MASKI']) {
     const accessor = primitive.getAttribute(name);
     if (!accessor) continue;
     const bytes = Uint8Array.from(accessor.getArray(), (v) => Math.round(Math.min(Math.max(v, 0), 1) * 255));
-    // widok nieba jest w obu taki sam, więc w B zostaje stała, która nic nie waży
-    if (name === '_SWIATLO_B') for (let i = 3; i < bytes.length; i += 4) bytes[i] = 255;
     primitive.setAttribute(name, document.createAccessor().setType('VEC4').setNormalized(true).setArray(bytes).setBuffer(accessor.getBuffer()));
     baked++;
   }
 }
-if (!baked) throw new Error('W modelu brakuje wypalonego światła (blender/bake.py)');
+if (baked < 5) throw new Error('W modelu brakuje wypalonego światła albo masek (blender/bake.py, blender/rocks.py)');
 
-const ROCK_NORMAL = /^piaskowiec.*normal/;
+// Mapa normalnych skał: r i g to nachylenie, a w b (które da się odtworzyć) wkładamy wysokość.
+// AVIF 4:4:4 zamiast WebP: WebP zapisuje barwę w połowie rozdzielczości, a tu barwa to właśnie nachylenie.
+const rockNormal = walls.getNormalTexture();
+const heights = fileURLToPath(new URL('../../build/tekstury/piaskowiec_wysokosc.png', import.meta.url));
+const height = await sharp(heights).extractChannel(0).raw().toBuffer();
+const packed = await sharp(rockNormal.getImage()).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+for (let i = 0; i < height.length; i++) packed.data[i * 3 + 2] = height[i];
+rockNormal
+  .setImage(await sharp(packed.data, { raw: packed.info }).avif({ quality: ROCK_QUALITY, chromaSubsampling: '4:4:4', effort: 6 }).toBuffer())
+  .setMimeType('image/avif');
+document.createExtension(EXTTextureAVIF).setRequired(true);
+
 const OTHER_NORMAL = /^(?!piaskowiec)./;
 await document.transform(
   dedup(),
   prune({ keepLeaves: true, keepAttributes: true }),
   weld(),
-  textureCompress({ encoder: sharp, targetFormat: 'webp', resize: [2048, 2048], quality: 68, slots: /^(?!normalTexture)/ }),
-  // mapa normalnych skał niesie całą fakturę kamienia: mocna kompresja spłaszczała ją o połowę
-  textureCompress({ encoder: sharp, targetFormat: 'webp', resize: [1024, 1024], quality: 90, slots: /normalTexture/, pattern: ROCK_NORMAL }),
-  textureCompress({ encoder: sharp, targetFormat: 'webp', resize: [512, 512], quality: 72, slots: /normalTexture/, pattern: OTHER_NORMAL }),
+  textureCompress({ encoder: sharp, targetFormat: 'avif', resize: [2048, 2048], quality: 50, slots: /^(?!normalTexture)/ }),
+  textureCompress({ encoder: sharp, targetFormat: 'avif', resize: [512, 512], quality: 55, slots: /normalTexture/, pattern: OTHER_NORMAL }),
   meshopt({ encoder: MeshoptEncoder, level: 'high' }),
 );
 await io.write(output, document);

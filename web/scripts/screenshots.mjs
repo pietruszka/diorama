@@ -84,15 +84,6 @@ async function desktop() {
   check('po zamknięciu spacer trwa', (await state(page)).mode === 'walking' && await page.isHidden('#card'));
   check('kursor znów przejęty', await page.evaluate(() => document.pointerLockElement !== null));
 
-  // klawisz N przechodzi przez wszystkie nastroje i wraca do pierwszego, spacer trwa dalej
-  const moods = [];
-  for (let i = 0; i < 3; i++) {
-    await page.keyboard.press('KeyN');
-    await page.waitForTimeout(500);
-    moods.push(new URL(page.url()).searchParams.get('nastroj'));
-  }
-  check('klawisz N zmienia światło', moods.join() === 'slonce,dawne,pochmurno' && (await state(page)).mode === 'walking', moods.join());
-
   // każdy punkt widokowy: podpowiedź się pojawia, karta ma treść
   const points = await page.evaluate(async () => window.diorama.viewpoints);
   for (const v of points) {
