@@ -76,6 +76,10 @@ rockNormal
 document.createExtension(EXTTextureAVIF).setRequired(true);
 
 const OTHER_NORMAL = /^(?!piaskowiec)./;
+// zdjęcie z góry mówi już tylko, gdzie rośnie mech i jak jasny jest kamień, więc może być małe
+const photo = tops.getBaseColorTexture();
+photo.setImage(await sharp(photo.getImage()).resize(1024).png().toBuffer()).setMimeType('image/png');
+
 await document.transform(
   dedup(),
   prune({ keepLeaves: true, keepAttributes: true }),

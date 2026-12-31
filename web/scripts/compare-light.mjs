@@ -1,7 +1,7 @@
 /**
  * Zdjęcia porównawcze światła: zawsze te same miejsca i ten sam kierunek patrzenia.
- *   npm run compare-light -- przed            zapisuje wynik/swiatlo/przed-<miejsce>.jpg
- *   npm run compare-light -- slonce "nastroj=slonce"   to samo z parametrem w adresie
+ *   npm run compare-light -- teraz            zapisuje wynik/swiatlo/teraz-<miejsce>.jpg
+ *   npm run compare-light -- dawne "nastroj=dawne"   to samo z parametrem w adresie
  *   npm run compare-light -- zestaw            składa serie obok siebie: porownanie-<miejsce>.jpg
  * Zdjęcia wymagają działającego `npm run preview`.
  */
@@ -28,7 +28,7 @@ const SPOTS = {
 
 if (label === 'zestaw') {
   const W = 960, H = 600, BAR = 44;
-  const series = [['przed', 'Przed zmianami'], ['pochmurno', 'Pochmurno, lekka mgła'], ['slonce', 'Słońce przez chmury']];
+  const series = [['przed', 'Przed zmianami'], ['szkic', 'Szkic: pochmurno'], ['teraz', 'Teraz: mokra skała, mech, lekka mgła']];
   await Promise.all(Object.keys(SPOTS).map(async (spot) => {
     const layers = await Promise.all(series.map(async ([id, title], i) => [
       { input: await sharp(`${OUT}${id}-${spot}.jpg`).resize(W, H).toBuffer(), left: i * W, top: BAR },

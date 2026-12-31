@@ -18,11 +18,11 @@ nie jest potrzebny do samego spaceru. Po dopisaniu `?debug` do adresu widać lic
 
 | Polecenie | Co robi |
 |---|---|
-| `blender/build.sh` | buduje całą scenę od zera i renderuje podglądy do `wynik/` |
-| `npm run optimize-model` | kompresuje `wynik/diorama.glb` (40 MB) do `web/public/model/` (7,2 MB) |
+| `blender/build.sh` | buduje całą scenę od zera, wypala światło i renderuje podglądy do `wynik/`; `DIORAMA_WYNIK=build/proba blender/build.sh` robi to samo na próbę w osobnym folderze |
+| `npm run optimize-model` | kompresuje `wynik/diorama.glb` (38 MB) do `web/public/model/` (4,3 MB) |
 | `npm run check-walk` | sprawdza bez przeglądarki, że do każdego punktu da się dojść |
 | `npm run build`, `npm run preview` | wersja produkcyjna i jej podgląd pod `localhost:4173` |
-| `npm run compare-light -- pochmurno nastroj=pochmurno` | zdjęcia światła z siedmiu stałych miejsc do `wynik/swiatlo/` |
+| `npm run compare-light -- teraz` | zdjęcia światła z siedmiu stałych miejsc do `wynik/swiatlo/` |
 | `npm run screenshots` | test i zrzuty z komputera oraz telefonu (przy działającym `preview`, wymaga Chrome) |
 
 Publiczny link do testów na telefonie, przy działającym `preview`:
@@ -57,7 +57,8 @@ blender/
 web/src/
   main.ts               pętla klatek i stany: start, spacer, czytanie, pauza
   world.ts              wczytanie modelu, niebo, światło, mgła
-  light.ts, moods.json  nastroje światła i odczyt wypalonego światła
+  light.ts, mood.json   pochmurne światło i odczyt światła wypalonego w Blenderze
+  rock.ts               powierzchnia skał i gruntu: faktura, wilgoć, glony, mech, kałuże
   collision.ts          pytania do siatki kolizji (BVH)
   player.ts             fizyka chodzenia
   input.ts              mysz, klawiatura, dotyk
@@ -105,22 +106,36 @@ pętla: **wejście, fizyka, wyzwalacze, interfejs, obraz**.
 - **Pułapka z kompresją**: meshopt zapisuje pozycje jako liczby całkowite. Trzeba je zamienić na
   `Float32`, zanim pomnoży się je przez macierz obiektu. Robi to `CollisionWorld.fromMesh`.
 
-## Światło: dwa nastroje
+## Światło: pochmurno z lekką mgłą
 
 ![Porównanie w korytarzu](wynik/swiatlo/porownanie-korytarz.jpg)
 
-Klawisz **N**, przycisk w rogu albo adres (`?nastroj=pochmurno`, `slonce`, `dawne`) zmienia światło w miejscu.
-To wersje robocze do wyboru, a `dawne` zostało tylko do porównań (z nową fakturą skał i cieniami).
+Adres z `?nastroj=dawne` pokazuje oświetlenie sprzed zmian (z nową fakturą skał), tylko do porównań.
 
 - **Wypalanie** to policzenie światła raz, powoli, w Blenderze (`bake.py`) i zapisanie wyniku w modelu.
   Każdy wierzchołek skał i gruntu wie, ile nieba widzi i ile światła odbija się od sąsiednich skał.
   Dlatego korytarze ciemnieją w głąb. Drzewa też zasłaniają niebo.
-- **Niebo** jest liczone wzorem, bez zdjęcia. Liczby są w `moods.json`, wspólnym dla przeglądarki i Blendera.
+- **Niebo** jest liczone wzorem, bez zdjęcia. Liczby są w `mood.json`, wspólnym dla przeglądarki i Blendera.
   Po zmianie `horizon`, `zenith`, `power`, `skyLevel`, `ground`, `sun`, `sunColor` lub `sunDirection`
   trzeba wypalić światło od nowa. `exposure`, `fog`, `clouds`, `glow` i `fill` działają od razu.
-- **Słońce** świeci na żywo. Mapa cieni jest rysowana od nowa tylko po przejściu kilku metrów.
+- **Słońce** jest słabe i świeci na żywo. Mapa cieni jest rysowana od nowa tylko po przejściu kilku metrów.
 - **Kładka i rośliny** nie mają wypalonego światła. Dostają światło nieba przyciemnione tak jak grunt pod nimi.
 - `fill` to mała dolewka światła w najgłębszym cieniu. Nie wynika z fizyki, tylko z czytelności.
+
+## Powierzchnia skał
+
+Shader to mały program, który karta graficzna uruchamia dla każdego piksela. Ten od skał jest w `rock.ts`.
+
+- **Rzutowanie z trzech stron** (triplanar): faktura pada na skałę z góry i z dwóch boków, a shader miesza je
+  według kierunku ściany. Dzięki temu nie rozciąga się w smugi pod okapami.
+- **Jedna maska wilgoci** (wysokość nad ziemią, zagłębienia, szum) przyciemnia kamień, wygładza go i spłyca
+  nierówności naraz. W Blenderze malujemy tylko suchy kamień, więc nic nie ciemnieje dwa razy.
+- **Glony** to cienki nalot nisko na ścianach. **Mech** to osobna, matowa i wypukła warstwa na półkach
+  i wierzchach. Najpierw wypełnia zagłębienia. Ze zdjęcia z góry bierzemy tylko to, gdzie rośnie.
+- **Kałuże** rysuje shader gruntu: gładka, ciemna woda odbija niebo, a brzeg jest mokry i nieregularny.
+- **Telefon** dostaje prostszą wersję: dwa rzuty zamiast trzech i bez drobnych szczegółów z bliska.
+  `?lekko` włącza ją na komputerze.
+- Faktura piaskowca powstaje w `textures.py`. Nie ma w niej cudzych zdjęć.
 
 ## Etap 3: jak działają wyzwalacze
 

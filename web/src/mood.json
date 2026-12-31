@@ -9,7 +9,7 @@
   "skyLevel": 1,
   "sun": 0.5,
   "sunColor": [1, 0.97, 0.92],
-  "exposure": 2,
+  "exposure": 1.85,
   "fog": 0.01,
   "clouds": 0.12,
   "glow": 0.05,
