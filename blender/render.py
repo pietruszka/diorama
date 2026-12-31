@@ -36,16 +36,6 @@ VIEWS = {   # nazwa: (kamera, cel, ogniskowa w mm albo None dla rzutu z góry)
 
 def setup():
     sc = bpy.context.scene
-    sun = bpy.data.objects.new("slonce", bpy.data.lights.new("slonce", "SUN"))
-    sun.data.energy, sun.data.color, sun.data.angle = 4.2, (1, .93, .82), .02
-    sun.rotation_euler = (np.radians(42), 0, np.radians(-35))
-    sc.collection.objects.link(sun)
-    w = bpy.data.worlds.new("niebo")
-    w.use_nodes = True
-    bg = next(n for n in w.node_tree.nodes if n.type == "BACKGROUND")
-    bg.inputs[0].default_value = (.66, .74, .86, 1)
-    bg.inputs[1].default_value = .6
-    sc.world = w
     cam = bpy.data.objects.new("kamera", bpy.data.cameras.new("kamera"))
     sc.collection.objects.link(cam)
     sc.camera = cam

@@ -42,6 +42,10 @@ replace it with a script run unless asked. The script writes to `build/` (git-ig
 `blender/` builds the 3D scene (1 cm = 1 m), `web/` is the Three.js walk. See README.md (Polish).
 
 - `blender/build.sh` rebuilds scene and renders into `wynik/`; then `cd web && npm run optimize-model`.
+- Rocks follow the Błędne Skały cross-section (`PROFIL_*` in `blender/rocks.py`). The traced outline
+  is the cap edge; walls are carved inwards. The caps are model-only, `heightfield.npy` is unchanged.
+- To rebuild inside an open Blender (MCP), import `scene` from `blender/` and call `clear()`,
+  `build_ground_and_rocks()`, `build_plants(d)`, `export()`. `clear()` deletes every object, so back up first.
 - After changing geometry or viewpoints: `npm run check-walk`. Browser test: `npm run screenshots`.
 - User-facing text and code comments are in Polish. The rock is sandstone
   (Piotr confirmed; the original brief said granite).

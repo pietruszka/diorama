@@ -69,15 +69,17 @@ def build(material, rock_distance):
     a, b, c, d = i[:-1, :-1].ravel(), i[1:, :-1].ravel(), i[1:, 1:].ravel(), i[:-1, 1:].ravel()
     faces = np.stack([a, b, c, d], 1)
 
-    # barwa: mech, igliwie, ziemia na ścieżkach, ciemny żwir przy skałach
+    # barwa: mech, igliwie, ziemia na ścieżkach, ciemne błoto przy skałach
     p = np.stack([x, y, np.zeros_like(x)], -1)
     n1, n2 = noise3(p, 0.13) * .5 + .5, noise3(p + 50, 0.45) * .5 + .5
     mix = np.clip(0.55 * n1 + 0.55 * n2, 0, 1)[:, None]
     col = np.array([0.46, 0.57, 0.27]) * mix + np.array([0.60, 0.50, 0.37]) * (1 - mix)
-    near = (1 - smoothstep(0.2, 2.0, rock_distance(x, y)))[:, None]
-    col = col * (1 - .6 * near) + np.array([0.40, 0.37, 0.29]) * .6 * near
     w = path_weight(x, y)[:, None]
-    col = col * (1 - w) + np.array([0.86, 0.69, 0.54]) * w
+    col = col * (1 - w) + np.array([0.80, 0.66, 0.52]) * w
+    # przy skałach jest najwilgotniej: ciemne błoto z igliwiem zamiast piasku, z poszarpanym brzegiem
+    near = (1 - smoothstep(0.4, 2.8, rock_distance(x, y) + 0.9 * (n2 - .5)))[:, None]
+    mud = np.array([0.27, 0.23, 0.165]) * (0.8 + 0.4 * n2)[:, None]
+    col = col * (1 - .88 * near) + mud * .88 * near
     col = to_linear(np.clip(col * 1.22, 0, 1))
 
     me = bpy.data.meshes.new("grunt")

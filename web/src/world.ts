@@ -11,7 +11,7 @@ const HORIZON = new Color('#c9d6da');
 const ZENITH = new Color('#5b8dbd');
 const SUN_DIRECTION = new Vector3(-0.42, 0.72, 0.5).normalize();
 /** Drobiazgi, które nie rzucają cienia (oszczędność). */
-const NO_SHADOW = /^(paproc|trawa|kamien|grunt)/;
+const NO_SHADOW = /^(paproc|trawa|kamien|grunt|kaluze)/;
 
 export async function loadWorld(scene: Scene, onProgress: (ratio: number) => void): Promise<CollisionWorld> {
   const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
@@ -71,7 +71,7 @@ function addDetail(material: MeshStandardMaterial, detail: Texture): void {
       .replace('#include <common>', '#include <common>\nuniform sampler2D detailMap;')
       .replace(
         '#include <map_fragment>',
-        '#include <map_fragment>\ndiffuseColor.rgb *= mix(vec3(1.0), texture2D(detailMap, vNormalMapUv).rgb / vec3(0.45, 0.35, 0.23), 0.6);',
+        '#include <map_fragment>\ndiffuseColor.rgb *= mix(vec3(1.0), texture2D(detailMap, vNormalMapUv).rgb / vec3(0.61, 0.57, 0.49), 0.6);',
       );
   };
 }

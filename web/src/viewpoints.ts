@@ -66,22 +66,21 @@ export const VIEWPOINTS: readonly Viewpoint[] = [
     radius: 1.6,
     title: 'Skała z piasku',
     text:
-      'Piaskowiec to dawny piasek. Ziarna, głównie kwarcu, osadzały się warstwa po warstwie, na ' +
-      'przykład na dnie morza. Przykryte kolejnymi osadami zostały ściśnięte, a minerały z wody ' +
-      'skleiły je w skałę. Poziome smugi na ścianach to ślady tych warstw, a rdzawy kolor pochodzi ' +
-      'zwykle od związków żelaza.',
+      'Piaskowiec to dawny piasek z dna morza. Ziarna, głównie kwarcu, osadzały się warstwa po ' +
+      'warstwie, a potem minerały z wody skleiły je w skałę. Jedne warstwy skleiły się mocno, inne ' +
+      'słabo. Bruzdy na ścianach to właśnie te słabsze: kruszą się szybciej, więc cofają się w głąb.',
     lookAt: at(59.5, 47, 6.5),
   },
   {
     id: 'szczelina',
     position: at(61.7, 66.6, 0.94),
     radius: 1.8,
-    title: 'Lód, który rozsadza skałę',
+    title: 'Dlaczego skały są węższe na dole?',
     text:
-      'Woda, zamarzając, zwiększa objętość o około 9 procent. Piaskowiec jest porowaty, więc lód ' +
-      'napiera nie tylko na ściany szczelin, ale też działa w porach między ziarnami i kruszy ' +
-      'powierzchnię. Na dnie jest chłodniej i wilgotniej niż na górze, dlatego dobrze czują się tu ' +
-      'mchy i paprocie.',
+      'Grubą, twardą warstwę na górze trudno zniszczyć, więc wystaje jak czapa. Słabsze warstwy pod ' +
+      'nią kruszą się szybciej i tak powstaje szyja. Najwięcej robi tu woda: wilgoć trzyma się ' +
+      'dna korytarza, osłabia skałę, a potem zabiera luźne ziarna. Często mówi się, że takie skały ' +
+      'wyrzeźbił wiatr, ale geolodzy uważają go najwyżej za pomocnika.',
     lookAt: at(61.6, 58, 3.5),
   },
   {
