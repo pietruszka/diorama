@@ -13,7 +13,7 @@ import terrain                  # noqa: E402
 import rocks                    # noqa: E402
 import trees                    # noqa: E402
 from boardwalk import Boardwalk  # noqa: E402
-from common import MeshBuilder, material, polyline_distance, to_linear  # noqa: E402
+from common import MeshBuilder, daylight, material, polyline_distance, to_linear  # noqa: E402
 
 FRAME_W, FRAME_TOP, FRAME_BOTTOM = 5.0, 3.6, -3.0
 
@@ -68,10 +68,50 @@ def triangles():
     return total, by
 
 
-def main():
-    bpy.ops.wm.read_factory_settings(use_empty=True)
+def puddles(foot_dist):
+    """Ciemne kałuże w korytarzach: płaskie, nieregularne tarcze tuż nad najniższym gruntem."""
+    m = bpy.data.materials.new("kaluza")
+    m.use_nodes = True
+    bsdf = next(n for n in m.node_tree.nodes if n.type == "BSDF_PRINCIPLED")
+    bsdf.inputs["Base Color"].default_value = (.012, .011, .007, 1)
+    bsdf.inputs["Roughness"].default_value = .08
+    m.use_backface_culling = True
+    rng = np.random.default_rng(12)
+    mb, placed = MeshBuilder(), []
+    x, y = rng.uniform(4, cfg.W - 4, 9000), rng.uniform(4, cfg.H - 4, 9000)
+    d = foot_dist(x, y)
+    flat = np.max([np.abs(terrain.ground_z(x + a, y + b) - terrain.ground_z(x, y))
+                   for a, b in ((.6, 0), (-.6, 0), (0, .6), (0, -.6))], axis=0)
+    for i in np.flatnonzero((d > .5) & (d < 1.3) & (flat < .05)):
+        if len(placed) == 16:
+            break
+        if any(np.hypot(x[i] - a, y[i] - b) < 7 for a, b in placed):
+            continue
+        placed.append((x[i], y[i]))
+        a = np.arange(18) * 2 * np.pi / 18
+        r = rng.uniform(.55, .95) * (1 + .22 * np.sin(2 * a + rng.uniform(0, 6)) + .12 * np.sin(5 * a + rng.uniform(0, 6)))
+        px, py = x[i] + np.cos(a) * r, y[i] + np.sin(a) * r
+        bx, by = cfg.to_blender(px, py)
+        z = float(terrain.ground_z(x[i], y[i])) + .025
+        mb.add(np.c_[bx, by, np.full(18, z)], [tuple(reversed(range(18)))])
+    mb.build("kaluze", m)
+
+
+def clear():
+    """Pusta scena. W otwartym Blenderze usuwamy tylko obiekty, żeby nie ruszać okien i dodatków."""
+    if bpy.app.background:
+        bpy.ops.wm.read_factory_settings(use_empty=True)
+        return
+    for o in list(bpy.data.objects):
+        bpy.data.objects.remove(o)
+    bpy.ops.outliner.orphans_purge(do_recursive=True)
+
+
+def build_ground_and_rocks():
+    """Etap 1: plan kładki, tekstury, skały, grunt i kładka. Zwraca dane potrzebne dalej."""
     os.makedirs(cfg.OUT, exist_ok=True)
 
+    daylight()
     # 1. Plan kładki, a potem dopasowanie gruntu i skał do niej
     walk = Boardwalk()
     deck, stairs, terr = walk.axis_lines()
@@ -81,37 +121,46 @@ def main():
         [([p[:2] for p in l], 1.5) for l in stairs] + [([p[:2] for p in l], 1.2) for l in terr]
 
     # 2. Tekstury i materiały
-    rock, rock_n = textures.sandstone()
+    rock, rock_n, rough_n = textures.sandstone()
     tops, tops_rgb = textures.rock_tops()
     soil, soil_n = textures.ground()
     wood, wood_n = textures.wood()
     tex = dict(leaves=textures.leaves(), fern=textures.fern(), grass=textures.grass())
     wall_mat = material("piaskowiec_sciany", rock, rock_n, .92)
-    top_mat = material("piaskowiec_wierzchy", tops, rock_n, .92, vertex_color=False, photo_uv="Zdjecie")
+    top_mat = material("piaskowiec_wierzchy", tops, rough_n, .92, vertex_color=False, photo_uv="Zdjecie")
     soil_mat = material("grunt", soil, soil_n, 1.0)
     wood_mat = material("drewno", wood, wood_n, .85)
 
     # 3. Geometria
     info = rocks.build(top_mat, wall_mat, tops_rgb)
     rock_dist = rocks.distance_fn(info)
-    _, gv, gf = terrain.build(soil_mat, rock_dist)
+    foot_dist = rocks.distance_fn(info, "foot")
+    _, gv, gf = terrain.build(soil_mat, foot_dist)
+    puddles(foot_dist)
     walk.build(wood_mat)
     frame(wood_mat)
     benches(wood_mat, [(25.4, 13.6, 2.7), (57.6, 83.6, .9), (114.9, 40.5, 1.5)])
 
+    return dict(walk=walk, info=info, rock_dist=rock_dist, lines=deck + stairs + terr, tex=tex,
+                wall_mat=wall_mat, gv=gv, gf=gf)
+
+
+def build_plants(d):
+    """Etap 2: drzewa, runo, kamienie i niewidoczna siatka kolizji."""
+    rock_dist, info, walk, gv, gf = d["rock_dist"], d["info"], d["walk"], d["gv"], d["gf"]
     # 4. Drzewa i runo. Najpierw siatka "co jest zajęte", żeby nie liczyć tego w kółko.
     X, Y = terrain.GX, terrain.GY
     d_rock = rock_dist(X.ravel(), Y.ravel()).reshape(X.shape)
     d_path = np.min([polyline_distance(X, Y, p)[0] for p in cfg.PATHS], axis=0) - cfg.PATH_WIDTH / 2
-    d_deck = np.min([polyline_distance(X, Y, [p[:2] for p in l])[0] for l in deck + stairs + terr], axis=0) - 1.1
+    d_deck = np.min([polyline_distance(X, Y, [p[:2] for p in l])[0] for l in d["lines"]], axis=0) - 1.1
     free = np.minimum(np.minimum(d_rock, d_path), d_deck)
 
     def blocked(x, y, margin):
         return free[min(int(y * 4), 359), min(int(x * 4), 479)] < margin
-    models = trees.build_models(tex)
+    models = trees.build_models(d["tex"])
     spots = trees.scatter(260, blocked)
     trees.place(models, spots)
-    trees.undergrowth(tex, blocked, wall_mat)
+    trees.undergrowth(d["tex"], blocked, d["wall_mat"])
 
     # 5. Kolizja: grunt, pokład, a do tego to, przez co nie wolno przejść (skały, barierki, pnie, rama)
     V, F = [gv], [tuple(f) for f in gf.tolist()]
@@ -149,6 +198,9 @@ def main():
     # Puste, nieużywane dane (oryginalne ciężkie drzewa) nie trafiają do pliku
     bpy.ops.outliner.orphans_purge(do_recursive=True)
 
+
+def export():
+    """Etap 3: plik dla przeglądarki i plik Blendera."""
     # 6. Eksport. Instancje zapisuje rozszerzenie EXT_mesh_gpu_instancing.
     bpy.ops.export_scene.gltf(
         filepath=os.path.join(cfg.OUT, "diorama.glb"), export_format="GLB", export_yup=True,
@@ -158,4 +210,12 @@ def main():
     bpy.ops.wm.save_as_mainfile(filepath=os.path.join(cfg.OUT, "diorama.blend"), compress=True)
 
 
-main()
+
+def main():
+    clear()
+    build_plants(build_ground_and_rocks())
+    export()
+
+
+if __name__ == "__main__":
+    main()

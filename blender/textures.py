@@ -13,20 +13,26 @@ SANDSTONE_MEAN = None   # średnia barwa kafla, potrzebna do dopasowania koloru 
 
 
 def sandstone():
-    """Piaskowiec 3 x 3 m: beżowoszary, drobnoziarnisty, z poziomymi warstwami osadu."""
+    """Piaskowiec 3 x 3 m: jasny i neutralny, drobne ziarno, płytkie wgłębienia, kilka dziurek.
+
+    Bez regularnych prążków: warstwy i bruzdy są w geometrii, a barwę dają kolory wierzchołków.
+    Druga mapa normalnych (szorstka, wykruszona) jest dla odsłoniętych wierzchów.
+    """
     n = 1024
-    base = spectral_noise(n, 2.2, 1, lo=2)
-    beds = spectral_noise(n, 1.5, 6, lo=3, stretch=(14, 1))        # warstwy: rozciągnięte w poziomie
-    grain = spectral_noise(n, 0.2, 2, lo=90)                       # ziarna piasku
-    pits = smoothstep(0.80, 0.96, spectral_noise(n, 1.2, 4, lo=14, stretch=(1.8, 1)))  # wykruszenia
-    rgb = lerp((0.58, 0.51, 0.42), (0.84, 0.77, 0.65), base * 0.55 + beds * 0.45)
-    rgb = rgb * (0.90 + 0.20 * grain[..., None])
-    rgb = lerp(rgb, rgb * (1.02, 0.88, 0.70), smoothstep(0.68, 0.92, beds) * 0.7)      # rdzawe smugi żelaza
-    rgb *= 1 - 0.30 * pits[..., None]
-    h = base * 3 + beds * 5 + grain * 0.35 - pits * 2.0
+    base = spectral_noise(n, 2.4, 1, lo=2)
+    grain = spectral_noise(n, 0.2, 2, lo=90)
+    beds = spectral_noise(n, 2.0, 6, lo=2, stretch=(5, 1))                  # ledwo widoczne warstwowanie
+    pits = smoothstep(0.90, 1.0, spectral_noise(n, 1.2, 4, lo=14))
+    rgb = lerp((0.74, 0.715, 0.665), (0.88, 0.855, 0.80), base * 0.6 + beds * 0.4)
+    rgb = rgb * (0.91 + 0.18 * grain[..., None])
+    rgb *= 1 - 0.28 * pits[..., None]
+    h = base * 4 + beds * 1.5 + grain * 0.35 - pits * 1.6
+    knobs = spectral_noise(n, 1.7, 7, lo=5)
+    rough = base * 4 + knobs * 6 + grain * 0.5 - smoothstep(.7, .95, spectral_noise(n, 1.3, 8, lo=9)) * 3
     global SANDSTONE_MEAN
     SANDSTONE_MEAN = rgb.mean((0, 1))
-    return save_image("piaskowiec", rgb), save_image("piaskowiec_normal", normal_map(h, 0.75), data=True)
+    return (save_image("piaskowiec", rgb), save_image("piaskowiec_normal", normal_map(h, 0.75), data=True),
+            save_image("piaskowiec_wierzch_normal", normal_map(rough, 0.75), data=True))
 
 
 def ground():
@@ -68,7 +74,8 @@ def rock_tops():
     local = blur(lum, 45)
     c *= (0.60 / np.maximum(0.60 * local + 0.40 * 0.42, 0.18))[..., None] * 0.61   # wyrównanie światła
     c = 0.44 + (c - 0.44) * 1.25                                         # wyraźniejsze pęknięcia
-    c = c * np.array([1.06, 1.0, 0.88])                                  # ciepły piaskowiec
+    grey = (c @ np.array([.30, .59, .11]))[..., None] * np.array([1.05, 1.0, .92])
+    c = (c * .35 + grey * .65) * 1.12                                    # neutralny, jasny piaskowiec
     # mech: tam, gdzie zdjęcie jest zielonkawożółte, plus trochę własnych plam
     noise = np.tile(spectral_noise(1024, 2.0, 31, lo=6), (2, 2))[:h, :w]
     fine = np.tile(spectral_noise(1024, 0.8, 32, lo=40), (2, 2))[:h, :w]

@@ -27,6 +27,13 @@ for (const primitive of root.listNodes().find((n) => n.getName() === 'collision'
   for (const name of primitive.listSemantics()) if (name !== 'POSITION') primitive.setAttribute(name, null);
 }
 
+// zdjęcie z góry leży tylko na wierzchach, a kolory wierzchołków barwią tylko ściany
+for (const primitive of root.listMeshes().flatMap((m) => m.listPrimitives())) {
+  const name = primitive.getMaterial()?.getName();
+  if (name === 'piaskowiec_sciany') primitive.setAttribute('TEXCOORD_1', null);
+  if (name === 'piaskowiec_wierzchy') primitive.setAttribute('COLOR_0', null);
+}
+
 await document.transform(
   dedup(),
   prune({ keepLeaves: true, keepAttributes: true }),

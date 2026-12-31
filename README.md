@@ -19,7 +19,7 @@ nie jest potrzebny do samego spaceru. Po dopisaniu `?debug` do adresu widać lic
 | Polecenie | Co robi |
 |---|---|
 | `blender/build.sh` | buduje całą scenę od zera i renderuje podglądy do `wynik/` |
-| `npm run optimize-model` | kompresuje `wynik/diorama.glb` (28 MB) do `web/public/model/` (4,2 MB) |
+| `npm run optimize-model` | kompresuje `wynik/diorama.glb` (36 MB) do `web/public/model/` (5,1 MB) |
 | `npm run check-walk` | sprawdza bez przeglądarki, że do każdego punktu da się dojść |
 | `npm run build`, `npm run preview` | wersja produkcyjna i jej podgląd pod `localhost:4173` |
 | `npm run screenshots` | test i zrzuty z komputera oraz telefonu (przy działającym `preview`, wymaga Chrome) |
@@ -72,17 +72,21 @@ Wszystkie zamiany są w jednym miejscu (`to_blender` w `config.py`, `at` w `view
 - **Grunt** to siatka punktów co 0,75 m, podniesionych na wysokość z `heightfield.npy`. Mapa jest
   wygładzona i szczeliny są w niej płytkie, więc między skałami grunt jest obniżony.
 - **Skały** to osobne bryły. Obrys pochodzi ze zdjęcia, a wysokość z mapy. Bryła składa się
-  z pierścieni: ten sam obrys idzie w górę jako ściana, a potem zwęża się ku środkowi jako wierzch.
+  z pierścieni ułożonych jeden nad drugim, każdy cofnięty o inną odległość. Tak powstaje przekrój
+  z Błędnych Skał: szeroka stopa, wąska szyja, ciało w bruzdach i czapa wystająca nad korytarz.
+  Liczby są na górze `rocks.py` (`PROFIL_T`, `PROFIL_D`), a bruzdy sąsiednich skał leżą na
+  podobnych wysokościach, bo to te same warstwy piaskowca.
 - **UV** mówi, który fragment obrazka trafia na dany punkt siatki. Wierzchy skał mają na sobie
   zdjęcie z góry, a ściany kafelek piaskowca.
 - **Kolory wierzchołków** mnożą teksturę. Jeden kafelek piaskowca daje dzięki nim ściany w wielu
-  odcieniach, z mchem i ciemniejszym dołem.
+  odcieniach: glony i wilgoć na dole, mech na krawędziach, ciemne bruzdy.
 - **Instancje**: 260 drzew to tylko 8 modeli. Karta graficzna dostaje siatkę raz i listę miejsc.
   Dostarczone drzewa miały po 14–28 tys. trójkątów, więc zostały przerzedzone do ok. 1 tys.
 - **Kolizja** to osobny, ukryty obiekt `collision`. Schody są w nim gładką rampą. Oprócz gruntu
   i pokładu zawiera skały, barierki, pnie i ramę, bo inaczej dałoby się przez nie przejść.
+  Ściana kolizji stoi przy stopie skały, a nie przy czapie, więc można wejść pod nawis.
 
-Cała scena ma ok. 452 tys. trójkątów razem z instancjami.
+Cała scena ma ok. 574 tys. trójkątów razem z instancjami.
 
 ## Etap 2: spacer
 
