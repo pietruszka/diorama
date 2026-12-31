@@ -34,13 +34,16 @@ for (const primitive of root.listMeshes().flatMap((m) => m.listPrimitives())) {
   if (name === 'piaskowiec_wierzchy') primitive.setAttribute('COLOR_0', null);
 }
 
+const ROCK_NORMAL = /^piaskowiec.*normal/;
+const OTHER_NORMAL = /^(?!piaskowiec)./;
 await document.transform(
   dedup(),
   prune({ keepLeaves: true, keepAttributes: true }),
   weld(),
   textureCompress({ encoder: sharp, targetFormat: 'webp', resize: [2048, 2048], quality: 68, slots: /^(?!normalTexture)/ }),
-  // mapy normalnych to drobny szum, który słabo się kompresuje, a różnicy z bliska nie widać
-  textureCompress({ encoder: sharp, targetFormat: 'webp', resize: [512, 512], quality: 72, slots: /normalTexture/ }),
+  // mapa normalnych skał niesie całą fakturę kamienia: mocna kompresja spłaszczała ją o połowę
+  textureCompress({ encoder: sharp, targetFormat: 'webp', resize: [1024, 1024], quality: 90, slots: /normalTexture/, pattern: ROCK_NORMAL }),
+  textureCompress({ encoder: sharp, targetFormat: 'webp', resize: [512, 512], quality: 72, slots: /normalTexture/, pattern: OTHER_NORMAL }),
   meshopt({ encoder: MeshoptEncoder, level: 'high' }),
 );
 await io.write(output, document);

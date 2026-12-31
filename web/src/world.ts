@@ -1,7 +1,7 @@
 /** Świat: model z Blendera, niebo, światło i mgła. */
 import {
   BackSide, Color, DirectionalLight, FogExp2, HemisphereLight, InstancedMesh, Mesh, MeshStandardMaterial,
-  Scene, ShaderMaterial, SphereGeometry, Texture, Vector3,
+  Scene, ShaderMaterial, SphereGeometry, Texture, Vector2, Vector3,
 } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
@@ -10,6 +10,9 @@ import { CollisionWorld } from './collision.ts';
 const HORIZON = new Color('#c9d6da');
 const ZENITH = new Color('#5b8dbd');
 const SUN_DIRECTION = new Vector3(-0.42, 0.72, 0.5).normalize();
+/** Osie mapy cieni: w prawo i w górę, patrząc od strony słońca. */
+const SUN_RIGHT = new Vector3(0, 1, 0).cross(SUN_DIRECTION).normalize();
+const SUN_UP = SUN_DIRECTION.clone().cross(SUN_RIGHT);
 /** Drobiazgi, które nie rzucają cienia (oszczędność). */
 const NO_SHADOW = /^(paproc|trawa|kamien|grunt|kaluze)/;
 
@@ -80,6 +83,7 @@ export class Sky {
   private readonly dome: Mesh;
   private readonly sun = new DirectionalLight('#fff3e0', 4.2);
   private readonly shadowSize: number;
+  private readonly shadowCell = new Vector2(NaN, NaN);
 
   constructor(scene: Scene, lowPower: boolean) {
     scene.fog = new FogExp2(HORIZON, 0.0065);
@@ -93,8 +97,10 @@ export class Sky {
     this.sun.shadow.camera.left = this.sun.shadow.camera.bottom = -s;
     this.sun.shadow.camera.right = this.sun.shadow.camera.top = s;
     this.sun.shadow.camera.far = 160;
-    this.sun.shadow.bias = -0.0004;
-    this.sun.shadow.normalBias = 0.05;
+    this.sun.shadow.bias = -0.0001;
+    this.sun.shadow.normalBias = 0.02;
+    // nic w scenie się nie rusza, więc mapę cieni rysujemy tylko po przesunięciu kwadratu
+    this.sun.shadow.autoUpdate = false;
     scene.add(this.sun, this.sun.target);
 
     this.dome = new Mesh(
@@ -124,12 +130,27 @@ export class Sky {
     scene.add(this.dome);
   }
 
+  /** Mapa cieni zostanie narysowana od nowa w najbliższej klatce (np. po wczytaniu modelu). */
+  redrawShadow(): void {
+    this.sun.shadow.needsUpdate = true;
+  }
+
   /** Słońce i kopuła nieba idą za graczem. */
   follow(p: Vector3): void {
     this.dome.position.copy(p);
-    // skok co kilka metrów, żeby krawędzie cieni nie "pływały" przy każdym kroku
-    const grid = this.shadowSize / 8;
-    this.sun.target.position.set(Math.round(p.x / grid) * grid, 3, Math.round(p.z / grid) * grid);
-    this.sun.position.copy(SUN_DIRECTION).multiplyScalar(80).add(this.sun.target.position);
+    const grid = this.shadowSize / 8; // skok co kilka metrów
+    const x = Math.round(p.x / grid) * grid;
+    const z = Math.round(p.z / grid) * grid;
+    if (x === this.shadowCell.x && z === this.shadowCell.y) return;
+    this.shadowCell.set(x, z);
+    // środek przesuwamy o całe piksele mapy cieni, więc krawędzie cieni nie drgają przy skoku
+    const texel = (2 * this.shadowSize) / this.sun.shadow.mapSize.x;
+    const target = this.sun.target.position.set(x, 3, z);
+    for (const axis of [SUN_RIGHT, SUN_UP]) {
+      const along = target.dot(axis);
+      target.addScaledVector(axis, Math.round(along / texel) * texel - along);
+    }
+    this.sun.position.copy(SUN_DIRECTION).multiplyScalar(80).add(target);
+    this.redrawShadow();
   }
 }
