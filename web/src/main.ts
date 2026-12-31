@@ -4,8 +4,9 @@
  *   wejście (input) -> fizyka (player) -> wyzwalacze (triggers) -> interfejs (ui) -> obraz
  */
 import './style.css';
-import { NeutralToneMapping, PCFShadowMap, PerspectiveCamera, Scene, Vector3, WebGLRenderer } from 'three';
+import { PCFShadowMap, PerspectiveCamera, Scene, Vector3, WebGLRenderer } from 'three';
 import { Input, isTouchDevice } from './input.ts';
+import { MOOD_ORDER, isMood, type MoodId } from './light.ts';
 import { Markers } from './markers.ts';
 import { Player } from './player.ts';
 import { TriggerSystem, type Vec3 } from './triggers.ts';
@@ -18,8 +19,6 @@ type Mode = 'start' | 'walking' | 'reading' | 'paused';
 const debug = new URLSearchParams(location.search).has('debug');
 const canvas = document.querySelector<HTMLCanvasElement>('#scene')!;
 const renderer = new WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-renderer.toneMapping = NeutralToneMapping; // wyjście w sRGB jest w three.js domyślne
-renderer.toneMappingExposure = 1.15;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = PCFShadowMap;
 
@@ -39,7 +38,7 @@ resize();
 
 async function main(): Promise<void> {
   const ui = new Ui(isTouchDevice);
-  const sky = new Sky(scene, isTouchDevice);
+  const sky = new Sky(scene, renderer, isTouchDevice);
   const world = await loadWorld(scene, (r) => ui.progress(r)).catch((error: unknown) => {
     ui.fail('Nie udało się wczytać modelu. Odśwież stronę.');
     throw error;
@@ -55,6 +54,21 @@ async function main(): Promise<void> {
       look: v.lookCone ? { target: v.lookAt, coneAngleDeg: v.lookCone } : undefined,
     })),
   );
+
+  // --- Nastrój: ?nastroj=pochmurno | slonce | dawne, klawisz N albo przycisk w rogu -------
+  const wanted = new URLSearchParams(location.search).get('nastroj');
+  let mood: MoodId = isMood(wanted) ? wanted : 'pochmurno';
+  function setMood(next: MoodId): void {
+    mood = next;
+    sky.setMood(next);
+    ui.showMood(MOOD_ORDER.find((m) => m.id === next)!.label);
+    const url = new URL(location.href);
+    url.searchParams.set('nastroj', next);
+    history.replaceState(null, '', url);
+  }
+  const nextMood = (): void => setMood(MOOD_ORDER[(MOOD_ORDER.findIndex((m) => m.id === mood) + 1) % MOOD_ORDER.length].id);
+  ui.onMood = nextMood;
+  setMood(mood);
 
   const eye = new Vector3();
   const look = new Vector3();
@@ -124,6 +138,7 @@ async function main(): Promise<void> {
   addEventListener('keydown', (e) => {
     if (e.repeat) return;
     if (e.code === 'KeyE') (mode === 'reading' ? closeCard : openCard)();
+    else if (e.code === 'KeyN') nextMood();
     else if (e.code === 'Escape') (mode === 'reading' ? closeCard : pause)();
   });
   document.addEventListener('visibilitychange', () => document.hidden && pause());

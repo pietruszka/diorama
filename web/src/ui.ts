@@ -7,9 +7,11 @@ export class Ui {
   onStart = () => {};
   onOpen = () => {};
   onClose = () => {};
+  onMood = () => {};
 
   private readonly start = $('#start');
   private readonly startButton = $<HTMLButtonElement>('#start-button');
+  private readonly mood = $<HTMLButtonElement>('#mood');
   private readonly prompt = $<HTMLButtonElement>('#prompt');
   private readonly card = $('#card');
   private readonly closeButton = $<HTMLButtonElement>('#card-close');
@@ -19,9 +21,17 @@ export class Ui {
     this.prompt.textContent = touch ? 'Dotknij, aby przeczytać' : 'Naciśnij E, aby przeczytać';
     this.closeButton.textContent = touch ? 'Idę dalej' : 'Idę dalej (E)';
     this.startButton.addEventListener('click', () => this.onStart());
+    this.mood.addEventListener('click', () => {
+      this.onMood();
+      this.mood.blur(); // żeby spacja i Enter nie przełączały światła podczas spaceru
+    });
     this.prompt.addEventListener('click', () => this.onOpen());
     // dotknięcie karty albo przycisku zamyka; zdarzenie "click" nie odpala się po przewinięciu tekstu
     this.card.addEventListener('click', () => this.onClose());
+  }
+
+  showMood(label: string): void {
+    this.mood.textContent = `Światło: ${label}`;
   }
 
   progress(ratio: number): void {

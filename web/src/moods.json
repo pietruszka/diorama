@@ -1,0 +1,16 @@
+{
+  "_opis": "Wspólne dla przeglądarki (src/light.ts) i wypalania w Blenderze. Niebo w kierunku d: mix(horyzont, zenit, max(d.y,0)^potega) * poziom. poziom dobrany tak, że biała pozioma płaszczyzna ma jasność skyLevel. Kolory liniowe.",
+  "sunDirection": [-0.42, 0.72, 0.5],
+  "bakeMax": 4,
+  "ground": [0.16, 0.14, 0.1],
+  "moods": {
+    "pochmurno": {
+      "label": "Pochmurno", "horizon": [0.4, 0.41, 0.42], "zenith": [1, 1.02, 1.06], "power": 1, "skyLevel": 1,
+      "sun": 0.5, "sunColor": [1, 0.97, 0.92], "exposure": 2, "fog": 0.01, "clouds": 0.12, "glow": 0.05
+    },
+    "slonce": {
+      "label": "Słońce", "horizon": [0.8, 0.88, 0.95], "zenith": [0.24, 0.42, 0.72], "power": 0.6, "skyLevel": 0.45,
+      "sun": 3.3, "sunColor": [1, 0.92, 0.8], "exposure": 1.3, "fog": 0.006, "clouds": 0.75, "glow": 0.5
+    }
+  }
+}
