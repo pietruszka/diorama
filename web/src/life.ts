@@ -168,14 +168,14 @@ class Striders {
   constructor(scene: Scene, { puddles, water }: Surroundings) {
     this.water = water;
     for (const { y, area, points } of puddles) {
-      if (area < 0.5) continue;
-      const count = Math.min(7, Math.ceil(area * 1.3));
+      // na małych kałużach zwykle nikogo, na średniej jeden, na największej trzy: nartnik ma być odkryciem, nie tłumem
+      const count = area > 6 ? 3 : area > 2.5 ? 2 : area > 1 ? 1 : 0;
       for (let i = 0; i < count; i++) {
         const [px, pz] = points[i % points.length];
         const x = px + between(-0.2, 0.2), z = pz + between(-0.2, 0.2);
         const [sx, sz] = this.wet(x, z) ? [x, z] : [px, pz];
         const heading = between(0, 2 * Math.PI);
-        if (this.wet(sx, sz)) this.list.push({ x: sx, z: sz, y, heading, aim: heading, speed: 0, wait: between(0, 2), size: between(1.2, 1.9) });
+        if (this.wet(sx, sz)) this.list.push({ x: sx, z: sz, y, heading, aim: heading, speed: 0, wait: between(0, 2), size: between(0.6, 0.95) });
       }
     }
     // stałe barwy bez światła: nogi jaśniejsze od ciemnej wody, ale ciemniejsze od odbicia nieba, a na grzbiecie jasny błysk
@@ -230,7 +230,7 @@ class Striders {
   }
 }
 
-/** Ciało 2,4 cm wzdłuż Z, cztery długie nogi na boki i dwie krótkie z przodu. Trochę większy niż w naturze, żeby było go widać. */
+/** Ciało 2,4 cm wzdłuż Z, cztery długie nogi na boki i dwie krótkie z przodu. Wielkością zbliżony do prawdziwego. */
 function striderGeometry(): BufferGeometry {
   const t: number[][] = [];
   const rod = (a: number[], b: number[], r: number): void => {
@@ -254,7 +254,7 @@ function striderGeometry(): BufferGeometry {
   }
   const geometry = triangles(t);
   const body = ring.length * 6; // pierwsze trójkąty to tułów
-  const colours = t.flatMap((p, i) => (i >= body ? [0.072, 0.053, 0.033] : p[1] > h + 0.002 ? [0.30, 0.25, 0.18] : [0.065, 0.047, 0.03]));
+  const colours = t.flatMap((p, i) => (i >= body ? [0.040, 0.030, 0.019] : p[1] > h + 0.002 ? [0.13, 0.105, 0.075] : [0.036, 0.027, 0.017]));
   geometry.setAttribute('color', new BufferAttribute(new Float32Array(colours), 3));
   return geometry;
 }
