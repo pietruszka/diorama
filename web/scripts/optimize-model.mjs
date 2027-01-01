@@ -2,9 +2,10 @@
  * Zmniejsza wynik/diorama.glb do web/public/model/diorama.glb.
  * Maski gruntu (blender/floor.py: dno, formy, slady) -> web/public/model/dno.webp, jedna pod drugą, bezstratnie.
  * Lista kałuż (wysokość tafli, pole, punkty na wodzie) -> web/public/model/kaluze.json, dla lustra wody.
+ * Miejsca kapania spod okapów (blender/drips.py) -> web/public/model/krople.json.
  * Tekstury -> AVIF do 2048 px, siatki -> meshopt. Instancje i nazwa "collision" zostają.
  */
-import { stat, writeFile } from 'node:fs/promises';
+import { copyFile, stat, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { Logger, NodeIO } from '@gltf-transform/core';
 import { ALL_EXTENSIONS, EXTMeshGPUInstancing, EXTTextureAVIF } from '@gltf-transform/extensions';
@@ -68,6 +69,7 @@ const mask = fileURLToPath(new URL('dno.png', textures));
 }
 
 await writePuddles();
+await copyFile(fileURLToPath(new URL('krople.json', textures)), fileURLToPath(new URL('../public/model/krople.json', import.meta.url)));
 
 // Grunt: usuwamy trójkąty tam, gdzie jest płasko. Kształt może się zmienić o 6 mm; barwa i światło też
 // się liczą, żeby nie zniknęły cienie. Brzegi (styk gęstej i rzadkiej siatki) zostają bez zmian.

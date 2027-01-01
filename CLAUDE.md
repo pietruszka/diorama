@@ -64,6 +64,8 @@ replace it with a script run unless asked. The script writes to `build/` (git-ig
 - Ground scans: `npm run pack-ground` packs the CC0 photos in `wejscie/tekstury/` into `web/public/model/ziemia/` (`-512` = phone);
   `patchGround` in `rock.ts` blends sand, mud, litter, gravel and bare rock by height. Blender's vertex colours still set the tint; its `sciolka`
   texture is only for Blender renders.
+- Small life: `web/src/life.ts` (drips, water striders, midges, falling needles and leaves), rings on water in `rings.ts` (read by the ground shader).
+  Drip places come from `blender/drips.py` as `krople.json`. `?zycie=nie` turns it off.
 - Water mirror: `web/src/reflections.ts` renders one planar reflection, desktop only, for the best-visible puddle listed in
   `web/public/model/kaluze.json` (written by `optimize-model`). `?lustro=nie` turns it off for comparison.
 - Trial rebuild without touching `wynik/`: `DIORAMA_WYNIK=build/proba blender/build.sh`, then the same variable for `npm run optimize-model`. `DIORAMA_WYPALANIE=1x12` gives a quick, noisy bake.

@@ -15,6 +15,7 @@ import rocks                    # noqa: E402
 import trees                    # noqa: E402
 import bake                     # noqa: E402
 import debris                   # noqa: E402
+import drips                    # noqa: E402
 from boardwalk import Boardwalk  # noqa: E402
 from common import MeshBuilder, daylight, material, polyline_distance, sample, to_linear  # noqa: E402
 
@@ -140,6 +141,7 @@ def build_plants(d):
     trees.place(models, spots)
     trees.undergrowth(d["tex"], blocked, d["wall_mat"])
     debris.scatter(dno, spots, blocked, d["wall_mat"])
+    drips.save(dno)
 
     # 5. Kolizja: grunt, pokład, a do tego to, przez co nie wolno przejść (skały, barierki, pnie, rama)
     gv, gf = terrain.collision()

@@ -1,6 +1,6 @@
 /** Świat: model z Blendera, niebo, światło i mgła. */
 import {
-  AgXToneMapping, BackSide, ClampToEdgeWrapping, Color, DirectionalLight, DoubleSide, FileLoader, FogExp2, HemisphereLight, InstancedMesh, LinearFilter, Mesh,
+  AgXToneMapping, BackSide, ClampToEdgeWrapping, Color, DirectionalLight, DoubleSide, FileLoader, FogExp2, HemisphereLight, InstancedMesh, LinearFilter, Matrix4, Mesh,
   MeshStandardMaterial,
   NeutralToneMapping, PMREMGenerator, RepeatWrapping, Scene, ShaderMaterial, SphereGeometry, SRGBColorSpace, TextureLoader, Vector2, Vector3,
   type Texture, type WebGLRenderer,
@@ -10,6 +10,7 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { CollisionWorld } from './collision.ts';
 import { Debris, isDebris } from './debris.ts';
 import { GROUND, MOOD, SUN_DIRECTION, isBaked, patchLight, skyColors, useGroundLight } from './light.ts';
+import type { Drip, Tree, WaterMap } from './life.ts';
 import type { Puddle } from './reflections.ts';
 import { GROUND_SETS, patchGround, patchRock, type GroundMaps } from './rock.ts';
 
@@ -22,14 +23,15 @@ const SUN_UP = SUN_DIRECTION.clone().cross(SUN_RIGHT);
 /** Drobiazgi, które nie rzucają cienia (oszczędność). */
 const NO_SHADOW = /^(paproc|trawa|kamien|grunt|kamyk|odlamek|patyk|szyszka|korzen)/;
 
-export async function loadWorld(scene: Scene, lowPower: boolean, onProgress: (ratio: number) => void): Promise<{ collision: CollisionWorld; puddles: Puddle[]; debris: Debris }> {
+export async function loadWorld(scene: Scene, lowPower: boolean, onProgress: (ratio: number) => void): Promise<{ collision: CollisionWorld; puddles: Puddle[]; debris: Debris; drips: Drip[]; trees: Tree[]; water: WaterMap }> {
   const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
   const url = `${import.meta.env.BASE_URL}model/diorama.glb`;
-  const [gltf, floor, maps, puddles] = await Promise.all([
+  const [gltf, floor, maps, puddles, drips] = await Promise.all([
     loader.loadAsync(url, (e) => e.total && onProgress(e.loaded / e.total)),
     new TextureLoader().loadAsync(`${import.meta.env.BASE_URL}model/dno.webp`), // woda i błoto, kępy i koleiny, ślady butów
     loadGroundMaps(lowPower),
-    lowPower ? [] : new FileLoader().setResponseType('json').loadAsync(`${import.meta.env.BASE_URL}model/kaluze.json`) as unknown as Promise<Puddle[]>,
+    new FileLoader().setResponseType('json').loadAsync(`${import.meta.env.BASE_URL}model/kaluze.json`) as unknown as Promise<Puddle[]>,
+    new FileLoader().setResponseType('json').loadAsync(`${import.meta.env.BASE_URL}model/krople.json`) as unknown as Promise<Drip[]>,
   ]);
   floor.flipY = false; // wiersz 0 = północ, jak na mapie
   floor.wrapS = floor.wrapT = ClampToEdgeWrapping;
@@ -91,7 +93,33 @@ export async function loadWorld(scene: Scene, lowPower: boolean, onProgress: (ra
   useGroundLight(ground);
   scene.add(gltf.scene);
   const debris = new Debris(meshes.filter((m): m is InstancedMesh => m instanceof InstancedMesh && isDebris(m)));
-  return { collision, puddles, debris };
+  return { collision, puddles, debris, drips, trees: findTrees(meshes), water: readWater(floor.image as CanvasImageSource) };
+}
+
+/** Gdzie stoją drzewa: z pni, bo każde drzewo ma dokładnie jeden. */
+function findTrees(meshes: Mesh[]): Tree[] {
+  const trees: Tree[] = [];
+  const m = new Matrix4();
+  for (const mesh of meshes) {
+    const name = [mesh.name, mesh.parent?.name ?? ''].find((n) => /^(swierk|sosna|lisciaste)\d_0$/.test(n)); // _0 = pień, _1 = korona
+    if (!name || !(mesh instanceof InstancedMesh)) continue;
+    for (let i = 0; i < mesh.count; i++) {
+      mesh.getMatrixAt(i, m);
+      const p = new Vector3().setFromMatrixPosition(m.premultiply(mesh.matrixWorld));
+      trees.push({ x: p.x, z: p.z, leafy: name.startsWith('lisciaste') });
+    }
+  }
+  return trees;
+}
+
+/** Maska wody do czytania w JavaScripcie: górna część dno.webp, czerwony kanał (0,5 = brzeg). */
+function readWater(image: CanvasImageSource): WaterMap {
+  const width = 1200, height = 900;
+  const canvas = new OffscreenCanvas(width, height);
+  const context = canvas.getContext('2d', { willReadFrequently: true })!;
+  context.drawImage(image, 0, 0);
+  const { data } = context.getImageData(0, 0, width, height);
+  return { width, height, level: Uint8Array.from({ length: width * height }, (_, i) => data[i * 4]) };
 }
 
 /** Skany piasku, błota, ściółki i żwiru. Telefon dostaje mniejsze pliki. */

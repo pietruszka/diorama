@@ -6,6 +6,7 @@
 import './style.css';
 import { PCFShadowMap, PerspectiveCamera, Scene, Vector3, WebGLRenderer } from 'three';
 import { Input, isTouchDevice } from './input.ts';
+import { Life } from './life.ts';
 import { Markers } from './markers.ts';
 import { Player } from './player.ts';
 import { WaterMirror } from './reflections.ts';
@@ -42,13 +43,15 @@ resize();
 async function main(): Promise<void> {
   const ui = new Ui(isTouchDevice);
   const sky = new Sky(scene, renderer, lowPower, params.get('nastroj') === 'dawne');
-  const { collision, puddles, debris } = await loadWorld(scene, lowPower, (r) => ui.progress(r)).catch((error: unknown) => {
+  const { collision, puddles, debris, drips, trees, water } = await loadWorld(scene, lowPower, (r) => ui.progress(r)).catch((error: unknown) => {
     ui.fail('Nie udało się wczytać modelu. Odśwież stronę.');
     throw error;
   });
   const player = new Player(collision);
   // ?lustro=nie wyłącza odbicia skał, do porównania obrazu i płynności
   const mirror = lowPower || params.get('lustro') === 'nie' ? null : new WaterMirror(renderer, scene, puddles, collision);
+  // ?zycie=nie wyłącza owady, krople i opadające igły, do porównania płynności
+  const life = params.get('zycie') === 'nie' ? null : new Life(scene, renderer, { collision, puddles, drips, trees, water }, lowPower);
   const input = new Input(player, canvas);
   const markers = new Markers(scene, VIEWPOINTS);
   const triggers = new TriggerSystem(
@@ -168,6 +171,7 @@ async function main(): Promise<void> {
     markers.update(now / 1000, delta);
     sky.follow(player.position);
     debris.update(camera.position);
+    life?.update(camera.position, Math.min(delta, 0.05));
     mirror?.update(camera, delta);
     renderer.render(scene, camera);
 
@@ -185,7 +189,7 @@ async function main(): Promise<void> {
   });
 
   // uchwyt do testów i zabawy w konsoli, tylko z ?debug
-  if (debug) Object.assign(window, { diorama: { player, scene, camera, mirror, renderer, viewpoints: VIEWPOINTS, mode: () => mode } });
+  if (debug) Object.assign(window, { diorama: { player, scene, camera, mirror, life, renderer, viewpoints: VIEWPOINTS, mode: () => mode } });
   await mirror?.prepare(camera);
   ui.ready();
   frames = 0;
