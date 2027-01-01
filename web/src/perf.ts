@@ -15,7 +15,7 @@ const PARTS: [string, RegExp][] = [
   ['skały', /^skaly/],
   ['korony drzew', /^(swierk|sosna|lisciaste)\d_1/],
   ['pnie', /^(swierk|sosna|lisciaste)\d_0/],
-  ['paprocie i trawa', /^(paproc|trawa)/],
+  ['runo', /^(paproc|trawa|borowka|szczawik|konwalijka|mech|siewka|grzyb)/],
   ['drobiazgi', /^(patyk|szyszka|kamyk|odlamek|kamien|korzen)/],
   ['kładka, ławki, rama', /^(kladka|lawki|rama)/],
   ['drobne życie', /^zycie/],

@@ -12,6 +12,7 @@ import floor                    # noqa: E402
 import textures                 # noqa: E402
 import terrain                  # noqa: E402
 import rocks                    # noqa: E402
+import plants                   # noqa: E402
 import trees                    # noqa: E402
 import bake                     # noqa: E402
 import debris                   # noqa: E402
@@ -100,7 +101,7 @@ def build_ground_and_rocks():
     tops, tops_rgb = textures.rock_tops()
     soil, soil_n = textures.ground()
     wood, wood_n = textures.wood()
-    tex = dict(leaves=textures.leaves(), fern=textures.fern(), grass=textures.grass())
+    tex = dict(leaves=textures.leaves())
     wall_mat = material("piaskowiec_sciany", rock, rock_n, .92)
     top_mat = material("piaskowiec_wierzchy", tops, rock_n, .92, vertex_color=False, photo_uv="Zdjecie")
     soil_mat = material("grunt", soil, soil_n, 1.0)
@@ -139,7 +140,8 @@ def build_plants(d):
     models = trees.build_models(d["tex"])
     spots = trees.scatter(260, blocked)
     trees.place(models, spots)
-    trees.undergrowth(d["tex"], blocked, d["wall_mat"])
+    trees.stones(blocked, d["wall_mat"])
+    plants.scatter(dno, spots, free)
     debris.scatter(dno, spots, blocked, d["wall_mat"])
     drips.save(dno)
 

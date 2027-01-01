@@ -253,25 +253,9 @@ def place(models, trees):
         _instances(f"{kind}{i + 1}", models[kind][i][1], pl)
 
 
-def undergrowth(tex, blocked, rock_mat):
-    """Paprocie, trawa i kamienie. Bez kolizji, tylko dla oka."""
+def stones(blocked, rock_mat):
+    """Większe kamienie w lesie. Bez kolizji, tylko dla oka. Runo jest w plants.py."""
     rng = np.random.default_rng(33)
-    fern_mat = material("paproc", tex["fern"], alpha=True)
-    grass_mat = material("trawa", tex["grass"], alpha=True)
-
-    def cards(name, mat, n, w, h, tilt):
-        v, uv = [], []
-        for i in range(n):
-            a = 2 * np.pi * i / n + rng.uniform(-.2, .2)
-            d, s = np.array([np.cos(a), np.sin(a), 0]), np.array([-np.sin(a), np.cos(a), 0]) * w / 2
-            top = d * h * np.sin(tilt) + np.array([0, 0, h * np.cos(tilt)])
-            base = d * .04
-            v.append([base - s, base + s, base + top + s, base + top - s])
-            uv.append([(0, 0.01), (1, 0.01), (1, 1), (0, 1)])
-        me = _card_mesh(name, np.array(v), np.array(uv), mat, np.array([0, 0, -1.5]))
-        return me
-
-    fern, grass = cards("paproc", fern_mat, 7, .34, .85, .85), cards("trawa", grass_mat, 3, .8, .5, .15)
     # kamień: kula o małej liczbie ścian, lekko zgnieciona i odkształcona
     bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=2, radius=.35)
     ob = bpy.context.object
@@ -297,6 +281,4 @@ def undergrowth(tex, blocked, rock_mat):
             if noise3(np.array([x, y, 2.0]), .2) > thr and not blocked(x, y, margin):
                 out.append((x, y, rng.uniform(lo, hi)))
         return out
-    _instances("paproc", [fern], spots(560, .3, .45, .95, -.1))
-    _instances("trawa", [grass], spots(1500, .05, .6, 1.3, -.45))
     _instances("kamien", [stone], spots(170, .1, .35, 1.5, -.5))

@@ -23,7 +23,10 @@ const debug = params.has('debug');
 /** Prostszy shader skał, mniejsza mapa cieni. ?lekko włącza to także na komputerze, do porównań. */
 const lowPower = isTouchDevice || params.has('lekko');
 const canvas = document.querySelector<HTMLCanvasElement>('#scene')!;
-const renderer = new WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+// three.js sam tworzy obraz z przezroczystością, a wygładzane brzegi liści są w nim częściowo przezroczyste:
+// prześwitywało przez nie tło strony i każdy listek miał jasną obwódkę. Dlatego kontekst tworzymy sami.
+const context = canvas.getContext('webgl2', { alpha: false, antialias: true, stencil: false, powerPreference: 'high-performance' });
+const renderer = new WebGLRenderer({ canvas, context: context ?? undefined, antialias: true, powerPreference: 'high-performance' });
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = PCFShadowMap;
 
@@ -215,7 +218,7 @@ async function main(): Promise<void> {
     addEventListener('keydown', (e) => void (e.code === 'KeyP' && !e.repeat && pomiar()));
     Object.assign(window, { pomiar });
   }
-  if (debug) Object.assign(window, { diorama: { player, scene, camera, mirror, life, renderer, viewpoints: VIEWPOINTS, mode: () => mode } });
+  if (debug) Object.assign(window, { diorama: { player, scene, camera, mirror, life, debris, renderer, viewpoints: VIEWPOINTS, mode: () => mode } });
   await mirror?.prepare(camera);
   ui.ready();
   ready = true;

@@ -52,7 +52,8 @@ blender/
   floor.py              dno przejść: spłaszczenia, woda, błoto, półki, rynienki, koleiny, ślady butów, kępy żwiru i mchu
   rocks.py              bryły skał
   boardwalk.py          kładka, platformy, schody, barierki
-  trees.py              drzewa, paprocie, trawa, kamienie
+  trees.py              drzewa i kamienie
+  plants.py             runo: 28 modeli paproci, traw, borówki, szczawika, płonnika, siewek i grzybów
   debris.py             luźne drobiazgi: kamyki, odłamki, patyki, szyszki, korzenie
   litter.py             modele patyków (16) i szyszek (10)
   drips.py              krawędzie okapów, z których kapie woda

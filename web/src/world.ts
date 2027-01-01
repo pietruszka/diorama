@@ -21,7 +21,7 @@ const ZENITH = new Color('#5b8dbd');
 const SUN_RIGHT = new Vector3(0, 1, 0).cross(SUN_DIRECTION).normalize();
 const SUN_UP = SUN_DIRECTION.clone().cross(SUN_RIGHT);
 /** Drobiazgi, które nie rzucają cienia (oszczędność). */
-const NO_SHADOW = /^(paproc|trawa|kamien|grunt|kamyk|odlamek|patyk|szyszka|korzen)/;
+const NO_SHADOW = /^(paproc|trawa|borowka|szczawik|konwalijka|mech|siewka|grzyb|kamien|grunt|kamyk|odlamek|patyk|szyszka|korzen)/;
 
 export async function loadWorld(scene: Scene, lowPower: boolean, onProgress: (ratio: number) => void): Promise<{ collision: CollisionWorld; puddles: Puddle[]; debris: Debris; drips: Drip[]; water: WaterMap }> {
   const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
@@ -129,9 +129,18 @@ async function loadGroundMaps(lowPower: boolean): Promise<GroundMaps> {
 function makeFoliage(material: MeshStandardMaterial): void {
   material.alphaToCoverage = true; // wygładza brzegi wycięte przez alpha test
   material.onBeforeCompile = (shader) => {
-    shader.fragmentShader = shader.fragmentShader.replace(
+    // na zmniejszonych kopiach tekstury cienkie listki robią się półprzezroczyste i alpha test by je wyciął:
+    // w oddali rośliny rzedły i znikały. Im mniejsza kopia, tym bardziej podbijamy krycie.
+    shader.fragmentShader = shader.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
+      vec2 texels = vMapUv * vec2(textureSize(map, 0));
+      diffuseColor.a *= 1.0 + 0.18 * max(0.5 * log2(max(dot(dFdx(texels), dFdx(texels)), dot(dFdy(texels), dFdy(texels)))), 0.0);`,
+    ).replace(
       '#include <normal_fragment_begin>',
       '#include <normal_fragment_begin>\nnormal = normalize( vNormal );',
+    ).replace(
+      // liść odbija niewiele nieba; pełny połysk kładł na paprociach i świerkach szarą mgiełkę
+      '#include <lights_physical_fragment>',
+      '#include <lights_physical_fragment>\nmaterial.specularColor *= 0.35;\nmaterial.specularColorBlended *= 0.35;',
     );
   };
 }
