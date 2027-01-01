@@ -6,7 +6,7 @@
  * Gdy w kadrze nie ma wody, drugiego rysowania nie ma.
  */
 import {
-  Frustum, HalfFloatType, LinearFilter, LinearMipmapLinearFilter, Matrix4, PerspectiveCamera, Plane, type Scene, Sphere, Vector2, Vector3,
+  Frustum, HalfFloatType, LinearFilter, LinearMipmapLinearFilter, Matrix4, type Object3D, PerspectiveCamera, Plane, type Scene, Sphere, Vector2, Vector3,
   Vector4, WebGLRenderTarget, type WebGLRenderer,
 } from 'three';
 import type { CollisionWorld } from './collision.ts';
@@ -53,6 +53,24 @@ export class WaterMirror {
 
   constructor(renderer: WebGLRenderer, scene: Scene, puddles: Puddle[], world: CollisionWorld) {
     [this.renderer, this.scene, this.puddles, this.world] = [renderer, scene, puddles, world];
+  }
+
+  /**
+   * Przygotowuje shadery lustra podczas wczytywania. Obrazek lustra ma inny zapis barw niż ekran, więc karta
+   * graficzna potrzebuje osobnych shaderów. Bez tego spacer zamierał na prawie 2 sekundy przy pierwszej kałuży.
+   */
+  async prepare(camera: PerspectiveCamera): Promise<void> {
+    if (!this.puddles.length) return;
+    this.renderer.setRenderTarget(this.target);
+    const compiled = this.renderer.compileAsync(this.scene, camera);
+    this.renderer.setRenderTarget(null);
+    await compiled;
+    // jedno próbne rysowanie wszystkiego, także spoza kadru: część pracy karta odkłada do pierwszego użycia
+    const culled: Object3D[] = [];
+    this.scene.traverse((o) => { if (o.frustumCulled) culled.push(o); });
+    for (const o of culled) o.frustumCulled = false;
+    this.draw(camera, this.puddles[0].y);
+    for (const o of culled) o.frustumCulled = true;
   }
 
   /** Wywołać tuż przed narysowaniem klatki. */

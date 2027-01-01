@@ -185,6 +185,7 @@ async function main(): Promise<void> {
 
   // uchwyt do testów i zabawy w konsoli, tylko z ?debug
   if (debug) Object.assign(window, { diorama: { player, scene, camera, mirror, renderer, viewpoints: VIEWPOINTS, mode: () => mode } });
+  await mirror?.prepare(camera);
   ui.ready();
   frames = 0;
   fpsFrom = performance.now();
