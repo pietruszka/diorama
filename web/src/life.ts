@@ -46,6 +46,7 @@ export class Life {
 function swarmMesh(scene: Scene, geometry: BufferGeometry, material: Material, count: number): InstancedMesh {
   const mesh = new InstancedMesh(geometry, material, count);
   for (let i = 0; i < count; i++) mesh.setMatrixAt(i, HIDDEN);
+  mesh.name = 'zycie';
   mesh.frustumCulled = false;
   scene.add(mesh);
   return mesh;
@@ -87,6 +88,7 @@ class Drips {
     const geometry = new BufferGeometry();
     geometry.setAttribute('position', new BufferAttribute(new Float32Array(72 * 3).fill(-50), 3));
     this.points = new Points(geometry, new PointsMaterial({ color: colour, size: 0.011, transparent: true, opacity: 0.75, depthWrite: false }));
+    this.points.name = 'zycie';
     this.points.frustumCulled = false;
     scene.add(this.points);
   }
@@ -297,6 +299,7 @@ class Midges {
       uState: { value: Array.from({ length: SWARMS }, () => new Vector2()) }, // spłoszenie, widoczność
     }]);
     const points = new Points(geometry, new ShaderMaterial({ uniforms: this.uniforms, vertexShader: MIDGE_VERTEX, fragmentShader: MIDGE_FRAGMENT, transparent: true, depthWrite: false, fog: true }));
+    points.name = 'zycie';
     points.frustumCulled = false;
     scene.add(points);
   }

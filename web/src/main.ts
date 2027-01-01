@@ -150,8 +150,9 @@ async function main(): Promise<void> {
   let previous = performance.now();
   let frames = 0;
   let fpsFrom = previous;
+  let resultUntil = 0; // do tej chwili pole licznika pokazuje wynik pomiaru
 
-  renderer.setAnimationLoop((now: number) => {
+  const draw = (now: number): void => {
     const delta = Math.min(Math.max(now - previous, 0) / 1000, 0.25);
     previous = now;
 
@@ -177,7 +178,7 @@ async function main(): Promise<void> {
     renderer.render(scene, camera);
 
     frames++;
-    if (debug && now - fpsFrom > 500) {
+    if (debug && now > resultUntil && now - fpsFrom > 500) {
       const { x, y, z } = player.position;
       const { calls, triangles } = renderer.info.render;
       debugBox.textContent =
@@ -187,9 +188,27 @@ async function main(): Promise<void> {
       frames = 0;
       fpsFrom = now;
     }
-  });
+  };
+  renderer.setAnimationLoop(draw);
 
   // uchwyt do testów i zabawy w konsoli, tylko z ?debug
+  if (debug) {
+    let busy = false;
+    const pomiar = async (): Promise<unknown> => {
+      if (busy) return;
+      busy = true;
+      renderer.setAnimationLoop(null);
+      const { measure } = await import('./perf.ts');
+      const result = await measure(renderer, scene, camera, mirror, (text) => (debugBox.textContent = text));
+      console.table(result);
+      resultUntil = performance.now() + 30000;
+      renderer.setAnimationLoop(draw);
+      busy = false;
+      return result;
+    };
+    addEventListener('keydown', (e) => void (e.code === 'KeyP' && !e.repeat && pomiar()));
+    Object.assign(window, { pomiar });
+  }
   if (debug) Object.assign(window, { diorama: { player, scene, camera, mirror, life, renderer, viewpoints: VIEWPOINTS, mode: () => mode } });
   await mirror?.prepare(camera);
   ui.ready();
