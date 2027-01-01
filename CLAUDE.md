@@ -55,6 +55,9 @@ replace it with a script run unless asked. The script writes to `build/` (git-ig
 - Passage floor: `blender/floor.py` reshapes the ground between rocks after `rocks.build` (so `ground_z()` changes from then on),
   floods the low points, joins rock ledges into `skaly` and writes the `dno` mask (r = water depth, 0.5 = waterline; g = mud;
   b = distance to rock / 4 m), which `optimize-model` ships as `web/public/model/dno.webp`. Mesh and mask must come from the same build.
+- Ground scans: `npm run pack-ground` packs the CC0 photos in `wejscie/tekstury/` into `web/public/model/ziemia/` (`-512` = phone);
+  `patchGround` in `rock.ts` blends sand, mud and litter by height. Blender's vertex colours still set the tint; its `sciolka`
+  texture is only for Blender renders.
 - Water mirror: `web/src/reflections.ts` renders one planar reflection, desktop only, for the best-visible puddle listed in
   `web/public/model/kaluze.json` (written by `optimize-model`). `?lustro=nie` turns it off for comparison.
 - Trial rebuild without touching `wynik/`: `DIORAMA_WYNIK=build/proba blender/build.sh`. `DIORAMA_WYPALANIE=1x12` gives a quick, noisy bake.
