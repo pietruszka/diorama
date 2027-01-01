@@ -151,6 +151,12 @@ Shader to mały program, który karta graficzna uruchamia dla każdego piksela. 
 
   ![Grunt przed i po](wynik/swiatlo/porownanie-grunt.jpg)
 
+  Z bliska grunt ma prawdziwą głębię (parallax occlusion): shader idzie wzdłuż wzroku, aż trafi w grudkę, więc
+  bliższe ziarna zasłaniają dalsze. Szczeliny są ciemne, a mokre błoto lśni tylko w dołkach. Siłę ustawiają `RELIEF`
+  i `lumps()` w `rock.ts`. Telefon ma ciemne szczeliny i matowe błoto, ale bez głębi.
+
+  ![Chropowatość przed i po](wynik/swiatlo/porownanie-chropowatosc.jpg)
+
 - **Lustro** (`reflections.ts`): scenę rysujemy drugi raz, z kamery odbitej pod taflą. Kosztuje to drugie tyle
   trójkątów, ale tylko wtedy, gdy w kadrze jest woda. Po dopisaniu `?debug` widać ten koszt obok liczby FPS,
   a `?debug&lustro=nie` wyłącza lustro do porównania. Telefon rysuje bez lustra.
