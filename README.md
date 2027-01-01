@@ -53,7 +53,7 @@ blender/
   rocks.py              bryły skał
   boardwalk.py          kładka, platformy, schody, barierki
   trees.py              drzewa i kamienie
-  plants.py             runo: 28 modeli paproci, traw, borówki, szczawika, płonnika, siewek i grzybów
+  plants.py             runo: 28 modeli paproci, traw, borówki, szczawika, płonnika, siewek i grzybów (miejsca: wejscie/runo-plan.csv)
   debris.py             luźne drobiazgi: kamyki, odłamki, patyki, szyszki, korzenie
   litter.py             modele patyków (16) i szyszek (10)
   drips.py              krawędzie okapów, z których kapie woda

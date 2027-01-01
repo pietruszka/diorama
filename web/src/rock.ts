@@ -481,11 +481,14 @@ export function patchGround(material: MeshStandardMaterial, floor: Texture, maps
         diffuseColor.rgb *= 1.0 - 0.48 * pressed;
         // mech: najpierw w zagłębieniach, na końcu przykrywa wszystko
         vec3 cushion = textureGrad(uNoise, spot / 0.55, gDx / 0.55, gDy / 0.55).rgb;
-        float mossy = gExtra.z <= 0.0 ? 0.0 : smoothstep(0.42, 0.62, gExtra.z * 0.62 + cushion.b * 0.30 + (litter.a - 0.5) * 0.55);
-        // kształt listków bierzemy ze skanu ściółki, bo sam szum wygląda z bliska jak rozmazany dywan
-        vec3 mossColor = mix(vec3(0.030, 0.038, 0.012), vec3(0.085, 0.105, 0.030), cushion.b) * (0.25 + 3.6 * dot(litter.rgb, vec3(0.333)));
-        diffuseColor.rgb = mix(diffuseColor.rgb, mossColor, mossy);
-        gSlope = mix(gSlope, (cushion.rg * 2.0 - 1.0) * 0.9 + litterSlope, mossy);
+        vec3 tips = textureGrad(uNoise, TURN * spot / 0.13, TURN * gDx / 0.13, TURN * gDy / 0.13).rgb;
+        // brzeg się strzępi: najpierw pojedyncze gałązki mchu, dopiero dalej zwarta poduszka
+        float mossy = gExtra.z <= 0.0 ? 0.0 : smoothstep(0.36, 0.74, gExtra.z * 0.66 + (cushion.b - 0.5) * 0.45 + (tips.b - 0.5) * 0.30 + (0.5 - litter.a) * 0.30);
+        // ciemno między poduszkami, jasne i żółtawe końce gałązek na wierzchu
+        vec3 mossColor = mix(vec3(0.014, 0.020, 0.006), vec3(0.060, 0.078, 0.018), smoothstep(0.15, 0.85, cushion.b * 0.55 + tips.b * 0.45));
+        mossColor += vec3(0.085, 0.095, 0.022) * smoothstep(0.50, 0.95, tips.b) * (0.35 + 0.65 * cushion.b);
+        diffuseColor.rgb = mix(diffuseColor.rgb, mossColor * (0.75 + 0.5 * blot2) * mix(0.55, 1.35, smoothstep(0.25, 0.75, cushion.b)), mossy);
+        gSlope = mix(gSlope, (cushion.rg * 2.0 - 1.0) * 1.1 + (tips.rg * 2.0 - 1.0) * TURN * 0.8 + litterSlope * 0.25, mossy);
         // metry nad (-) albo pod (+) wodą: grudki wystają z wody, a dołki obok niej są zalane
         float rim = (dno.r - 0.5) * 0.30 + (blot - 0.5) * 0.010 - height * RELIEF * 0.45 * near;
         gWater = smoothstep(-0.0005, 0.0020, rim);

@@ -62,8 +62,12 @@ replace it with a script run unless asked. The script writes to `build/` (git-ig
   Twig and cone shapes: `blender/litter.py`. `web/src/debris.ts` tints each piece and draws only the near ones. Debris is not baked, so changing it
   needs no new bake: rebuild without `bake.run()` and copy `_SWIATLO` from the old .blend (`skaly` and `grunt` vertices come out identical).
 - Ground plants: `blender/plants.py` (28 models, one material `rosliny` with a grey atlas drawn in code; vertex colours carry the real colour).
-  `scatter` places them by shade, damp and light, in clumps. Drawn by `web/src/debris.ts` like the debris, and not baked either.
+  Positions come from Piotr's plan `wejscie/runo-plan.csv` (12,540 rows). `scatter` moves plants that land in rock, water, a path or a trunk by up to
+  1.2 m, and sets their height (`NAMES`): bilberry is wider than the model but not taller. `paint` then colours the forest floor (needles, straw) and adds
+  moss to the `formy` mask. Call it after `debris.scatter`, which reads the moss. Drawn by `web/src/debris.ts` like the debris, and not baked either.
   A new model name must match `PLANT` in `debris.ts`, `NO_SHADOW` in `world.ts` and `PARTS` in `perf.ts`.
+- Distant versions: every plant and cone also has a simple mesh `<name>_daleko` (`common.FAR`, one copy parked at z = -20); `debris.ts` swaps it in from
+  20% of the item's range. The glTF loader makes separate material copies for single and instanced meshes, so patch materials by uuid, not by name.
 - `main.ts` creates the WebGL context itself with `alpha: false`; with three.js's own context the page background shines through smoothed leaf edges.
 - Ground scans: `npm run pack-ground` packs the CC0 photos in `wejscie/tekstury/` into `web/public/model/ziemia/` (`-512` = phone);
   `patchGround` in `rock.ts` blends sand, mud, litter, gravel and bare rock by height. Blender's vertex colours still set the tint; its `sciolka`

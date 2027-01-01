@@ -8,7 +8,7 @@ import {
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { CollisionWorld } from './collision.ts';
-import { Debris, isDebris } from './debris.ts';
+import { Debris } from './debris.ts';
 import { GROUND, MOOD, SUN_DIRECTION, isBaked, patchLight, skyColors, useGroundLight } from './light.ts';
 import type { Drip, WaterMap } from './life.ts';
 import type { Puddle } from './reflections.ts';
@@ -40,7 +40,7 @@ export async function loadWorld(scene: Scene, lowPower: boolean, onProgress: (ra
 
   let collision: CollisionWorld | undefined;
   let ground: Mesh | undefined;
-  const materials = new Map<string, MeshStandardMaterial>();
+  const ready = new Set<string>(); // po uuid, nie po nazwie: wczytywanie modelu tworzy osobne kopie tego samego materiału
   const meshes: Mesh[] = [];
   gltf.scene.updateMatrixWorld(true);
   gltf.scene.traverse((object) => {
@@ -56,10 +56,10 @@ export async function loadWorld(scene: Scene, lowPower: boolean, onProgress: (ra
     object.castShadow = !NO_SHADOW.test(object.name) && !NO_SHADOW.test(object.parent?.name ?? '');
     object.receiveShadow = true;
     if (object instanceof InstancedMesh) object.computeBoundingSphere();
-    if (materials.has(material.name)) return;
+    if (ready.has(material.uuid)) return;
     for (const map of [material.map, material.normalMap]) if (map) map.anisotropy = 8;
     if (material.alphaTest > 0) makeFoliage(material);
-    materials.set(material.name, material);
+    ready.add(material.uuid);
   });
   // po nazwie nie wystarczy: drobne kamienie mają materiał o tej samej nazwie co ściany, ale bez masek
   const masked = (name: string): MeshStandardMaterial | undefined =>
@@ -94,7 +94,7 @@ export async function loadWorld(scene: Scene, lowPower: boolean, onProgress: (ra
   ground.renderOrder = 1;
   useGroundLight(ground);
   scene.add(gltf.scene);
-  const debris = new Debris(meshes.filter((m): m is InstancedMesh => m instanceof InstancedMesh && isDebris(m)));
+  const debris = new Debris(meshes);
   return { collision, puddles, debris, drips, water: readWater(floor.image as CanvasImageSource) };
 }
 
