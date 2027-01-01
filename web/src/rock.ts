@@ -12,7 +12,7 @@ import {
 import { MIRROR } from './reflections.ts';
 
 /** Kafelek szumu liczony przy starcie (nic nie waży w pobieraniu). rg = nachylenie mchu, b = wysokość mchu, a = plamy. */
-function makeNoise(): DataTexture {
+function makeNoise(round = false): DataTexture {
   const N = 256;
   let seed = 7;
   const random = (): number => (seed = (seed * 16807) % 2147483647) / 2147483647;
@@ -27,8 +27,23 @@ function makeNoise(): DataTexture {
       return (at(0, 0) * (1 - tx) + at(1, 0) * tx) * (1 - ty) + (at(0, 1) * (1 - tx) + at(1, 1) * tx) * ty;
     };
   };
+  /** Szum gradientowy: plamy są okrągławe. Zwykły (wyżej) ma kwadratowe plamy i na gruncie dawał prostokąty. */
+  const roundLayer = (cells: number): ((x: number, y: number) => number) => {
+    const angle = Float32Array.from({ length: cells * cells }, () => random() * Math.PI * 2);
+    return (x, y) => {
+      const fx = (x / N) * cells, fy = (y / N) * cells;
+      const ix = Math.floor(fx), iy = Math.floor(fy);
+      const s = (t: number): number => t * t * t * (t * (t * 6 - 15) + 10);
+      const dot = (i: number, j: number): number => {
+        const a = angle[((iy + j) % cells) * cells + ((ix + i) % cells)];
+        return Math.cos(a) * (fx - ix - i) + Math.sin(a) * (fy - iy - j);
+      };
+      const tx = s(fx - ix), ty = s(fy - iy);
+      return 0.5 + 0.9 * ((dot(0, 0) * (1 - tx) + dot(1, 0) * tx) * (1 - ty) + (dot(0, 1) * (1 - tx) + dot(1, 1) * tx) * ty);
+    };
+  };
   const sum = (cells: number[], gain: number): Float32Array => {
-    const layers = cells.map(layer);
+    const layers = cells.map(round ? roundLayer : layer);
     const out = new Float32Array(N * N);
     for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
       let v = 0, a = 1, total = 0;
@@ -58,6 +73,7 @@ function makeNoise(): DataTexture {
 }
 
 const NOISE = { uNoise: { value: makeNoise() } };
+const GROUND_NOISE = { uNoise: { value: makeNoise(true) } };
 
 const TRIPLANAR = /* glsl */ `
   uniform sampler2D uNoise;
@@ -229,7 +245,7 @@ const GROUND_HEAD = /* glsl */ `
   float gTurn;                // który z dwóch ułożeń skanu: 0 = prosto, 1 = obrócony
   vec2 gDx, gDy;              // zmiana położenia między pikselami, dla wyboru poziomu szczegółów
   const vec3 TILE = vec3(2.0, 2.3, 2.0);                 // rozmiar skanów w metrach
-  const float RELIEF = 0.100;                            // metry między najniższym a najwyższym punktem skanu
+  const float RELIEF = 0.070;                            // metry między najniższym a najwyższym punktem skanu
   const mat2 TURN = mat2(0.788, 0.616, -0.616, 0.788);   // drugie ułożenie, żeby nie było widać powtarzania
 
   vec2 place(vec2 p, float size, bool turned) { return turned ? TURN * (p / size) * 0.87 + 0.37 : p / size; }
@@ -238,11 +254,10 @@ const GROUND_HEAD = /* glsl */ `
     if (turned) { dx = TURN * dx * 0.87; dy = TURN * dy * 0.87; }
     return textureGrad(t, place(p, size, turned), dx, dy);
   }
-  /** Barwa i wysokość (a). slope = nachylenie, mean = średnia wysokość okolicy (kilka cm). */
-  vec4 scan(sampler2D color, sampler2D shape, vec2 p, float size, out vec2 slope, out float mean) {
+  /** Barwa i wysokość (a). slope = nachylenie. */
+  vec4 scan(sampler2D color, sampler2D shape, vec2 p, float size, out vec2 slope) {
     vec4 c = vec4(0.0);
     slope = vec2(0.0);
-    mean = 0.0;
     for (int i = 0; i < 2; i++) {
       bool turned = i == 1;
       float w = turned ? gTurn : 1.0 - gTurn;
@@ -251,14 +266,14 @@ const GROUND_HEAD = /* glsl */ `
       vec2 tilt = s.rg * 2.0 - 1.0;
       c += w * vec4(look(color, p, size, turned).rgb, s.b);
       slope += w * (turned ? tilt * TURN : tilt);
-      mean += w * textureLod(shape, place(p, size, turned), 4.5).b;
     }
     return c;
   }
   /** Grudy i dołki po kilkanaście centymetrów, których nie ma ani w siatce, ani w skanach. */
-  float lumps(vec2 p) { return (textureGrad(uNoise, p / 1.9, gDx / 1.9, gDy / 1.9).a - 0.5) * 0.40; }
+  float lumps(vec2 p) { return (textureGrad(uNoise, TURN * p / 2.3, TURN * gDx / 2.3, TURN * gDy / 2.3).a - 0.5) * 0.40; }
   float scanHeight(sampler2D shape, vec2 p, float size) {
-    return look(shape, p, size, gTurn > 0.5).b;
+    if (gTurn < 0.01 || gTurn > 0.99) return look(shape, p, size, gTurn > 0.5).b;
+    return mix(look(shape, p, size, false).b, look(shape, p, size, true).b, gTurn);
   }
   /** Wysokość gruntu w punkcie p, od ok. 0 do 1. */
   float relief(vec2 p) {
@@ -273,8 +288,8 @@ const GROUND_HEAD = /* glsl */ `
    * bliższe ziarna zasłaniają dalsze. Zwraca punkt na mapie, który naprawdę widać.
    */
   vec2 dig(vec2 p, vec3 toEye, float amount) {
-    vec2 slide = -toEye.xz / max(toEye.y, 0.22) * RELIEF * amount;   // przesunięcie na całą głębokość
-    float steps = floor(mix(22.0, 9.0, toEye.y));
+    vec2 slide = -toEye.xz / max(toEye.y, 0.28) * RELIEF * amount;   // przesunięcie na całą głębokość
+    float steps = floor(mix(36.0, 16.0, toEye.y));
     float level = 1.0, step_ = 1.0 / steps;
     vec2 q = p - slide * 0.5;                                        // siatka leży w połowie wysokości
     float above = level - relief(q), before = above;
@@ -297,12 +312,12 @@ export function patchGround(material: MeshStandardMaterial, floor: Texture, maps
     uLitterColor: { value: maps.sciolka[0] }, uLitterShape: { value: maps.sciolka[1] },
   };
   material.onBeforeCompile = (shader: WebGLProgramParametersWithUniforms) => {
-    Object.assign(shader.uniforms, NOISE, scans, { uFloor: { value: floor } }, mirror ? MIRROR : {});
+    Object.assign(shader.uniforms, GROUND_NOISE, scans, { uFloor: { value: floor } }, mirror ? MIRROR : {});
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>\n${lowPower ? '#define LEKKO\n' : MIRROR_UNIFORMS}${GROUND_HEAD}`)
       .replace('#include <color_fragment>', /* glsl */ `#include <color_fragment>
-        float blot = texture2D(uNoise, vWorld.xz / 2.3).a;
-        float blot2 = texture2D(uNoise, vWorld.xz / 7.9 + 0.4).a;
+        float blot = texture2D(uNoise, mat2(0.92, 0.39, -0.39, 0.92) * vWorld.xz / 2.9).a;
+        float blot2 = texture2D(uNoise, mat2(0.53, -0.85, 0.85, 0.53) * vWorld.xz / 9.3 + 0.4).a;
         float grit = texture2D(uNoise, vWorld.xz / 0.55 + 0.2).a;
         float near = 1.0 - smoothstep(0.004, 0.02, length(fwidth(vWorld.xz)));   // z daleka drobny szum tylko migocze
         vec4 dno = texture2D(uFloor, vWorld.xz / vec2(120.0, 90.0) + 0.5);
@@ -325,10 +340,9 @@ export function patchGround(material: MeshStandardMaterial, floor: Texture, maps
           if (deep > 0.0) spot = dig(spot, toEye, deep);
         #endif
         vec2 sandSlope, mudSlope, litterSlope;
-        vec3 mean;
-        vec4 sand = scan(uSandColor, uSandShape, spot, TILE.x, sandSlope, mean.x);
-        vec4 wetMud = scan(uMudColor, uMudShape, spot, TILE.y, mudSlope, mean.y);
-        vec4 litter = scan(uLitterColor, uLitterShape, spot, TILE.z, litterSlope, mean.z);
+        vec4 sand = scan(uSandColor, uSandShape, spot, TILE.x, sandSlope);
+        vec4 wetMud = scan(uMudColor, uMudShape, spot, TILE.y, mudSlope);
+        vec4 litter = scan(uLitterColor, uLitterShape, spot, TILE.z, litterSlope);
         vec3 heights = vec3(sand.a, wetMud.a, litter.a);
         vec3 share = gArea * 1.6 + heights * step(0.004, gArea);
         share = max(share - max(share.x, max(share.y, share.z)) + 0.2, 0.0) * step(0.004, gArea);
@@ -339,16 +353,16 @@ export function patchGround(material: MeshStandardMaterial, floor: Texture, maps
         gSlope = share.x * sandSlope + share.y * mudSlope + share.z * litterSlope;
         // nachylenie grud liczymy z różnicy wysokości na 2 cm
         gSlope -= vec2(lumps(spot + vec2(0.02, 0.0)) - lump, lumps(spot + vec2(0.0, 0.02)) - lump) * RELIEF / 0.02;
-        // szczeliny: punkt niższy od swojej okolicy dostaje mniej światła
-        float hollow = dot(share, mean - heights);
-        gCavity = 1.0 - clamp(hollow * 4.2, -0.30, 0.78) - clamp(-lump * 0.9, 0.0, 0.15);
+        // ciemne szczeliny są już w barwie skanów (pack-ground.mjs); tu tylko gasimy w nich połysk
+        gCavity = 1.0 - clamp(0.1 - height * 1.5, 0.0, 0.7);
+        float grain = 1.0;
         #ifndef LEKKO
           // z bliska dochodzi druga, kilka razy gęstsza warstwa ziarna
           float close = 1.0 - smoothstep(1.8, 4.5, away);
           if (close > 0.0) {
             vec3 fine = textureGrad(uSandShape, spot * 2.7 + 0.13, gDx * 2.7, gDy * 2.7).rgb;
             gSlope += (fine.rg * 2.0 - 1.0) * 0.8 * close;
-            gCavity *= 1.0 - clamp((0.5 - fine.b) * 2.2, -0.30, 0.55) * close;
+            grain = 1.0 - clamp((0.5 - fine.b) * 1.6, -0.25, 0.40) * close;
           }
         #endif
         // skany są zrobione w miękkim świetle: wyostrzamy różnice jasności między ziarnami
@@ -368,7 +382,7 @@ export function patchGround(material: MeshStandardMaterial, floor: Texture, maps
         gRough = mix(dot(share, vec3(mix(0.97, 0.86, gWet), 0.82, mix(0.95, 0.84, gWet))), 0.30, soaked * mix(0.5, 1.0, mud));
         diffuseColor.rgb *= 0.82 + 0.36 * blot2;
         diffuseColor.rgb *= mix(vec3(1.0), vec3(0.55, 0.52, 0.47), gWet * (1.0 - 0.4 * mud));
-        diffuseColor.rgb *= mix(gCavity, 1.0, gWater * 0.7);
+        diffuseColor.rgb *= mix(grain, 1.0, gWater * 0.7);
         if (gWater > 0.0) {
           float depth = max(rim, 0.0);
           vec3 bed = mix(diffuseColor.rgb, vec3(0.023, 0.0185, 0.0135) * (0.6 + 0.8 * blot), smoothstep(0.0, 0.05, depth));

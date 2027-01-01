@@ -3,7 +3,8 @@
  *
  *   <nazwa>-barwa.avif     kolor: bez dużych plam (kafelek się wtedy nie powtarza w oczach), ze średnią jak
  *                          dotychczasowa ściółka, więc barwy malowane w Blenderze (terrain.py) dalej pasują
- *   <nazwa>-ksztalt.avif   r, g = nachylenie, b = wysokość
+ *                          Ciemne szczeliny między ziarnami są już w barwie: policzone tu gładko, z mapy wysokości
+ *   <nazwa>-ksztalt.avif   r, g = nachylenie, b = wysokość bez szerokich fal
  *   ...-512.avif           to samo dla telefonu
  */
 import { mkdir, stat } from 'node:fs/promises';
@@ -14,6 +15,7 @@ import sharp from 'sharp';
 const SETS = { piasek: 'forrest_sand_01', bloto: 'mud_forest', sciolka: 'forrest_ground_03' };
 const MEAN = [0.226, 0.209, 0.179]; // średnia ściółki z blender/textures.py, liniowo
 const PATCHES = 0.8;                // jaką część dużych plam usuwamy
+const GAPS = 0.65;                  // jak ciemne są szczeliny między ziarnami
 const input = process.env.ZIEMIA ?? fileURLToPath(new URL('../../wejscie/tekstury/', import.meta.url));
 const output = fileURLToPath(new URL('../public/model/ziemia/', import.meta.url));
 
@@ -25,12 +27,12 @@ const N = 1024;
 const read = (file) => sharp(`${input}/${file}`).resize(N, N).removeAlpha().toColourspace('srgb').raw().toBuffer();
 
 /** Rozmycie kafelka z zawijaniem brzegów, żeby dalej pasował sam do siebie. */
-async function blurred(pixels) {
-  const pad = 384;
+async function blurred(pixels, sigma = 110) {
+  const pad = Math.min(384, Math.ceil(sigma * 3.5));
   const wide = await sharp(pixels, { raw: { width: N, height: N, channels: 3 } })
     .extend({ top: pad, bottom: pad, left: pad, right: pad, extendWith: 'repeat' }).raw().toBuffer();
   const size = N + 2 * pad;
-  const soft = await sharp(wide, { raw: { width: size, height: size, channels: 3 } }).blur(110).raw().toBuffer();
+  const soft = await sharp(wide, { raw: { width: size, height: size, channels: 3 } }).blur(sigma).raw().toBuffer();
   return sharp(soft, { raw: { width: size, height: size, channels: 3 } }).extract({ left: pad, top: pad, width: N, height: N }).raw().toBuffer();
 }
 
@@ -59,19 +61,28 @@ await Promise.all(Object.entries(SETS).map(async ([name, id]) => {
   const [color, normal, height] = await Promise.all(['diff', 'nor_gl', 'disp'].map((kind) => read(`${id}_${kind}_1k.jpg`)));
   if (name === 'bloto') plainMud(color);
   const soft = await blurred(color);
+  // wysokość: odejmujemy szerokie fale (dawałyby ciemne pasy) i sprowadzamy rozrzut do stałej wartości
+  const [wide, middle, tight] = await Promise.all([blurred(height, 70), blurred(height, 13), blurred(height, 4)]);
+  const flat = (at) => height[at] - wide[at] * 0.85;
+  let sum = 0, square = 0;
+  for (let i = 0; i < height.length; i += 3) { sum += flat(i); square += flat(i) ** 2; }
+  const average = sum / (N * N), spread = Math.sqrt(square / (N * N) - average ** 2) || 1;
+  const gap = new Float64Array(N * N);   // 1 = tak jak okolica, mniej = szczelina, więcej = wystające ziarno
+  for (let i = 0; i < height.length; i += 3) {
+    const hollow = (0.5 * (middle[i] - height[i]) + 0.9 * (tight[i] - height[i])) / spread;
+    gap[i / 3] = Math.min(Math.max(1 - hollow * GAPS, 0.3), 1.35);
+  }
+
   const even = new Float64Array(color.length);
   const mean = [0, 0, 0];
   for (let i = 0; i < color.length; i++) {
-    even[i] = LINEAR[color[i]] / Math.max(LINEAR[soft[i]], 0.004) ** PATCHES;
+    even[i] = (LINEAR[color[i]] / Math.max(LINEAR[soft[i]], 0.004) ** PATCHES) * gap[Math.floor(i / 3)];
     mean[i % 3] += even[i] / (N * N);
   }
   const out = Buffer.alloc(color.length);
   for (let i = 0; i < out.length; i++) out[i] = byte(srgb((even[i] / mean[i % 3]) * MEAN[i % 3]));
   await save(`${name}-barwa`, out, 52);
 
-  let sum = 0, square = 0;
-  for (let i = 0; i < height.length; i += 3) { sum += height[i]; square += height[i] ** 2; }
-  const middle = sum / (N * N), spread = Math.sqrt(square / (N * N) - middle ** 2) || 1;
-  for (let i = 0; i < normal.length; i += 3) normal[i + 2] = byte(0.5 + ((height[i] - middle) / spread) * 0.18);
+  for (let i = 0; i < normal.length; i += 3) normal[i + 2] = byte(0.5 + ((flat(i) - average) / spread) * 0.18);
   await save(`${name}-ksztalt`, normal, 55);
 }));
