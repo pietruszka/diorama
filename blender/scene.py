@@ -8,13 +8,14 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import bpy                      # noqa: E402
 import numpy as np              # noqa: E402
 import config as cfg            # noqa: E402
+import floor                    # noqa: E402
 import textures                 # noqa: E402
 import terrain                  # noqa: E402
 import rocks                    # noqa: E402
 import trees                    # noqa: E402
 import bake                     # noqa: E402
 from boardwalk import Boardwalk  # noqa: E402
-from common import MeshBuilder, daylight, material, polyline_distance, to_linear  # noqa: E402
+from common import MeshBuilder, daylight, material, polyline_distance, sample, to_linear  # noqa: E402
 
 FRAME_W, FRAME_TOP, FRAME_BOTTOM = 5.0, 3.6, -3.0
 
@@ -69,35 +70,6 @@ def triangles():
     return total, by
 
 
-def puddles(foot_dist):
-    """Ciemne kałuże w korytarzach: płaskie, nieregularne tarcze tuż nad najniższym gruntem."""
-    m = bpy.data.materials.new("kaluza")
-    m.use_nodes = True
-    bsdf = next(n for n in m.node_tree.nodes if n.type == "BSDF_PRINCIPLED")
-    bsdf.inputs["Base Color"].default_value = (.012, .011, .007, 1)
-    bsdf.inputs["Roughness"].default_value = .08
-    m.use_backface_culling = True
-    rng = np.random.default_rng(12)
-    mb, placed = MeshBuilder(), []
-    x, y = rng.uniform(4, cfg.W - 4, 9000), rng.uniform(4, cfg.H - 4, 9000)
-    d = foot_dist(x, y)
-    flat = np.max([np.abs(terrain.ground_z(x + a, y + b) - terrain.ground_z(x, y))
-                   for a, b in ((.6, 0), (-.6, 0), (0, .6), (0, -.6))], axis=0)
-    for i in np.flatnonzero((d > .5) & (d < 1.3) & (flat < .05)):
-        if len(placed) == 16:
-            break
-        if any(np.hypot(x[i] - a, y[i] - b) < 7 for a, b in placed):
-            continue
-        placed.append((x[i], y[i]))
-        a = np.arange(18) * 2 * np.pi / 18
-        r = rng.uniform(.55, .95) * (1 + .22 * np.sin(2 * a + rng.uniform(0, 6)) + .12 * np.sin(5 * a + rng.uniform(0, 6)))
-        px, py = x[i] + np.cos(a) * r, y[i] + np.sin(a) * r
-        bx, by = cfg.to_blender(px, py)
-        z = float(terrain.ground_z(x[i], y[i])) + .025
-        mb.add(np.c_[bx, by, np.full(18, z)], [tuple(reversed(range(18)))])
-    mb.build("kaluze", m)
-
-
 def clear():
     """Pusta scena. W otwartym Blenderze usuwamy tylko obiekty, żeby nie ruszać okien i dodatków."""
     if bpy.app.background:
@@ -136,25 +108,29 @@ def build_ground_and_rocks():
     info = rocks.build(top_mat, wall_mat, tops_rgb)
     rock_dist = rocks.distance_fn(info)
     foot_dist = rocks.distance_fn(info, "foot")
-    _, gv, gf = terrain.build(soil_mat, foot_dist)
-    puddles(foot_dist)
+    dno = floor.shape(info, stairs)         # od tej chwili ground_z() zwraca nowe dno (w kałuży: taflę)
+    floor.save_mask(dno)
+    terrain.build(soil_mat, foot_dist, terrain.dense_cells((dno["passage"] > .02) & (dno["near"] > -.5), floor.CELL))
+    ledges = floor.build_ledges(dno, wall_mat)
     walk.build(wood_mat)
     frame(wood_mat)
     benches(wood_mat, [(25.4, 13.6, 2.7), (57.6, 83.6, .9), (114.9, 40.5, 1.5)])
 
     return dict(walk=walk, info=info, rock_dist=rock_dist, lines=deck + stairs + terr, tex=tex,
-                wall_mat=wall_mat, gv=gv, gf=gf)
+                wall_mat=wall_mat, dno=dno, ledges=ledges)
 
 
 def build_plants(d):
     """Etap 2: drzewa, runo, kamienie i niewidoczna siatka kolizji."""
-    rock_dist, info, walk, gv, gf = d["rock_dist"], d["info"], d["walk"], d["gv"], d["gf"]
+    rock_dist, info, walk, dno = d["rock_dist"], d["info"], d["walk"], d["dno"]
     # 4. Drzewa i runo. Najpierw siatka "co jest zajęte", żeby nie liczyć tego w kółko.
     X, Y = terrain.GX, terrain.GY
+    # w wodzie, tuż przy niej i na półkach nic nie rośnie
+    bare = sample((dno["water"] | dno["stone"]).astype(float), X, Y) > .01
     d_rock = rock_dist(X.ravel(), Y.ravel()).reshape(X.shape)
     d_path = np.min([polyline_distance(X, Y, p)[0] for p in cfg.PATHS], axis=0) - cfg.PATH_WIDTH / 2
     d_deck = np.min([polyline_distance(X, Y, [p[:2] for p in l])[0] for l in d["lines"]], axis=0) - 1.1
-    free = np.minimum(np.minimum(d_rock, d_path), d_deck)
+    free = np.where(bare, -9, np.minimum(np.minimum(d_rock, d_path), d_deck))
 
     def blocked(x, y, margin):
         return free[min(int(y * 4), 359), min(int(x * 4), 479)] < margin
@@ -164,6 +140,7 @@ def build_plants(d):
     trees.undergrowth(d["tex"], blocked, d["wall_mat"])
 
     # 5. Kolizja: grunt, pokład, a do tego to, przez co nie wolno przejść (skały, barierki, pnie, rama)
+    gv, gf = terrain.collision()
     V, F = [gv], [tuple(f) for f in gf.tolist()]
     n = len(gv)
 
@@ -173,6 +150,7 @@ def build_plants(d):
         F.extend(tuple(i + n for i in q) for q in f)
         n += len(v)
     add(*rocks.collision_prisms(info))
+    add(*d["ledges"])
     add(*walk.collision())
     for kind, x, y, s in spots:
         bx, by = cfg.to_blender(x, y)

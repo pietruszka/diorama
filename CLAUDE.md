@@ -52,6 +52,11 @@ replace it with a script run unless asked. The script writes to `build/` (git-ig
   `npm run optimize-model`. Piotr chose overcast with light mist; `?nastroj=dawne` keeps the old light for comparison only.
 - Rock surface: `web/src/rock.ts` (triplanar rock, one wetness mask, algae, moss, puddles; `?lekko` = phone version).
   Blender paints dry stone only; `_MASKI` carries height above ground, grooves and the mossy rock. Do not paint damp or moss there.
-- Trial rebuild without touching `wynik/`: `DIORAMA_WYNIK=build/proba blender/build.sh`.
+- Passage floor: `blender/floor.py` reshapes the ground between rocks after `rocks.build` (so `ground_z()` changes from then on),
+  floods the low points, joins rock ledges into `skaly` and writes the `dno` mask (r = water depth, 0.5 = waterline; g = mud;
+  b = distance to rock / 4 m), which `optimize-model` ships as `web/public/model/dno.webp`. Mesh and mask must come from the same build.
+- Water mirror: `web/src/reflections.ts` renders one planar reflection, desktop only, for the best-visible puddle listed in
+  `web/public/model/kaluze.json` (written by `optimize-model`). `?lustro=nie` turns it off for comparison.
+- Trial rebuild without touching `wynik/`: `DIORAMA_WYNIK=build/proba blender/build.sh`. `DIORAMA_WYPALANIE=1x12` gives a quick, noisy bake.
 - User-facing text and code comments are in Polish. The rock is sandstone
   (Piotr confirmed; the original brief said granite).

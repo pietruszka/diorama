@@ -18,8 +18,8 @@ nie jest potrzebny do samego spaceru. Po dopisaniu `?debug` do adresu widać lic
 
 | Polecenie | Co robi |
 |---|---|
-| `blender/build.sh` | buduje całą scenę od zera, wypala światło i renderuje podglądy do `wynik/`; `DIORAMA_WYNIK=build/proba blender/build.sh` robi to samo na próbę w osobnym folderze |
-| `npm run optimize-model` | kompresuje `wynik/diorama.glb` (38 MB) do `web/public/model/` (4,3 MB) |
+| `blender/build.sh` | buduje całą scenę od zera, wypala światło i renderuje podglądy do `wynik/`; `DIORAMA_WYNIK=build/proba blender/build.sh` robi to samo na próbę w osobnym folderze, a `DIORAMA_WYPALANIE=1x12` (partie x próbki) szybko wypala światło zgrubne |
+| `npm run optimize-model` | kompresuje `wynik/diorama.glb` (57 MB) do `web/public/model/` (5,7 MB razem z obrazkiem `dno.webp`) |
 | `npm run check-walk` | sprawdza bez przeglądarki, że do każdego punktu da się dojść |
 | `npm run build`, `npm run preview` | wersja produkcyjna i jej podgląd pod `localhost:4173` |
 | `npm run compare-light -- teraz` | zdjęcia światła z siedmiu stałych miejsc do `wynik/swiatlo/` |
@@ -47,7 +47,8 @@ blender/
   rocks_data.py         obrysy skał odczytane ze zdjęcia
   common.py             szum, próbkowanie, budowa siatek, materiały
   textures.py           wypala tekstury do PNG
-  terrain.py            grunt z mapy wysokości
+  terrain.py            grunt z mapy wysokości: siatka rzadka i gęsta
+  floor.py              dno przejść: spłaszczenia, zagłębienia z wodą, błoto, półki skalne
   rocks.py              bryły skał
   boardwalk.py          kładka, platformy, schody, barierki
   trees.py              drzewa, paprocie, trawa, kamienie
@@ -59,6 +60,7 @@ web/src/
   world.ts              wczytanie modelu, niebo, światło, mgła
   light.ts, mood.json   pochmurne światło i odczyt światła wypalonego w Blenderze
   rock.ts               powierzchnia skał i gruntu: faktura, wilgoć, glony, mech, kałuże
+  reflections.ts        odbicie skał w najważniejszej kałuży (tylko komputer)
   collision.ts          pytania do siatki kolizji (BVH)
   player.ts             fizyka chodzenia
   input.ts              mysz, klawiatura, dotyk
@@ -74,7 +76,11 @@ Skala: 1 cm dioramy = 1 m. Mapa ma oś Y w dół, Blender w górę, a three.js m
 Wszystkie zamiany są w jednym miejscu (`to_blender` w `config.py`, `at` w `viewpoints.ts`).
 
 - **Grunt** to siatka punktów co 0,75 m, podniesionych na wysokość z `heightfield.npy`. Mapa jest
-  wygładzona i szczeliny są w niej płytkie, więc między skałami grunt jest obniżony.
+  wygładzona i szczeliny są w niej płytkie, więc między skałami grunt jest obniżony. W przejściach
+  punkty leżą co 15 cm. Obie siatki mają na styku te same punkty, więc nie ma między nimi szpar.
+- **Dno przejść** (`floor.py`) ma płaskie odcinki z krótkimi progami, wydeptany środek, piasek usypany
+  u stóp ścian i niskie półki skalne. Wody nie rozkładamy ręcznie: program zalewa zagłębienia
+  i zostawia ją tam, skąd nie ma odpływu. Głębokość wody i błoto trafiają do obrazka `dno`, który czyta shader.
 - **Skały** to osobne bryły. Obrys pochodzi ze zdjęcia, a wysokość z mapy. Bryła składa się
   z pierścieni ułożonych jeden nad drugim, każdy cofnięty o inną odległość. Tak powstaje przekrój
   z Błędnych Skał: szeroka stopa, wąska szyja, ciało w bruzdach i czapa wystająca nad korytarz.
@@ -90,7 +96,7 @@ Wszystkie zamiany są w jednym miejscu (`to_blender` w `config.py`, `at` w `view
   i pokładu zawiera skały, barierki, pnie i ramę, bo inaczej dałoby się przez nie przejść.
   Ściana kolizji stoi przy stopie skały, a nie przy czapie, więc można wejść pod nawis.
 
-Cała scena ma ok. 574 tys. trójkątów razem z instancjami.
+Cała scena ma ok. 686 tys. trójkątów razem z instancjami (po kompresji).
 
 ## Etap 2: spacer
 
@@ -132,10 +138,17 @@ Shader to mały program, który karta graficzna uruchamia dla każdego piksela. 
   nierówności naraz. W Blenderze malujemy tylko suchy kamień, więc nic nie ciemnieje dwa razy.
 - **Glony** to cienki nalot nisko na ścianach. **Mech** to osobna, matowa i wypukła warstwa na półkach
   i wierzchach. Najpierw wypełnia zagłębienia. Ze zdjęcia z góry bierzemy tylko to, gdzie rośnie.
-- **Kałuże** rysuje shader gruntu. Woda jest przezroczysta i brązowa: przy brzegu widać dno, na środku robi się
-  ciemna. Odbija niebo tylko tam, gdzie nie zasłania go skała. Prawdziwego odbicia skał jeszcze nie ma.
+- **Kałuże** rysuje shader gruntu tam, gdzie obrazek `dno.webp` ma wodę (1 piksel = 10 cm). Woda jest przezroczysta i brązowa: przy brzegu widać dno, na środku robi się
+  ciemna. Odbija niebo tylko tam, gdzie nie zasłania go skała. Na komputerze skały i drzewa odbijają się
+  naprawdę w jednej, najlepiej widocznej kałuży; pozostałe odbijają samo niebo.
 
-  ![Kałuże przed i po](wynik/swiatlo/porownanie-kaluze.jpg)
+  ![Dno przed i po](wynik/swiatlo/porownanie-dno.jpg)
+
+- **Lustro** (`reflections.ts`): scenę rysujemy drugi raz, z kamery odbitej pod taflą. Kosztuje to drugie tyle
+  trójkątów, ale tylko wtedy, gdy w kadrze jest woda. Po dopisaniu `?debug` widać ten koszt obok liczby FPS,
+  a `?debug&lustro=nie` wyłącza lustro do porównania. Telefon rysuje bez lustra.
+
+  ![Lustro przed i po](wynik/swiatlo/porownanie-lustro.jpg)
 
 - **Telefon** dostaje prostszą wersję: dwa rzuty zamiast trzech i bez drobnych szczegółów z bliska.
   `?lekko` włącza ją na komputerze.

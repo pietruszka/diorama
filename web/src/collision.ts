@@ -12,6 +12,7 @@ export const FLOOR_MIN_NORMAL_Y = Math.cos((50 * Math.PI) / 180);
 export class CollisionWorld {
   private readonly bvh: MeshBVH;
   private readonly ray = new Ray(new Vector3(), new Vector3(0, -1, 0));
+  private readonly sight = new Ray();
   private readonly box = new Box3();
   private readonly triPoint = new Vector3();
   private readonly capPoint = new Vector3();
@@ -47,6 +48,14 @@ export class CollisionWorld {
     const hit = this.bvh.raycastFirst(this.ray, DoubleSide, 0, maxDrop);
     if (!hit?.face || Math.abs(hit.face.normal.y) < FLOOR_MIN_NORMAL_Y) return null;
     return hit.point.y;
+  }
+
+  /** Czy między punktami stoi skała, kładka albo pień? */
+  blocked(from: Vector3, to: Vector3): boolean {
+    const length = this.sight.direction.subVectors(to, from).length();
+    this.sight.origin.copy(from);
+    this.sight.direction.divideScalar(length || 1);
+    return this.bvh.raycastFirst(this.sight, DoubleSide, 0.05, length) !== null;
   }
 
   /** Wypycha kapsułę ze ścian, tylko w poziomie. Zwraca true, jeśli czegoś dotknęła. */
