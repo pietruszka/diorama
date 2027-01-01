@@ -59,6 +59,8 @@ replace it with a script run unless asked. The script writes to `build/` (git-ig
   `slady` (nearest boot print per 10 cm cell, read with `texelFetch` only). `optimize-model` stacks `dno`, `formy`, `slady` vertically in
   `dno.webp`. The ground shader uses all 16 texture units on computers, so pack anything new into an existing texture.
 - Loose stones, chips, twigs, cones and roots: `blender/debris.py`, no collision, placed with `terrain.mesh_z` (not `ground_z`).
+  Twig and cone shapes: `blender/litter.py`. `web/src/debris.ts` tints each piece and draws only the near ones. Debris is not baked, so changing it
+  needs no new bake: rebuild without `bake.run()` and copy `_SWIATLO` from the old .blend (`skaly` and `grunt` vertices come out identical).
 - Ground scans: `npm run pack-ground` packs the CC0 photos in `wejscie/tekstury/` into `web/public/model/ziemia/` (`-512` = phone);
   `patchGround` in `rock.ts` blends sand, mud, litter, gravel and bare rock by height. Blender's vertex colours still set the tint; its `sciolka`
   texture is only for Blender renders.

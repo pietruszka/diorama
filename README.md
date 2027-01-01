@@ -54,6 +54,7 @@ blender/
   boardwalk.py          kładka, platformy, schody, barierki
   trees.py              drzewa, paprocie, trawa, kamienie
   debris.py             luźne drobiazgi: kamyki, odłamki, patyki, szyszki, korzenie
+  litter.py             modele patyków (16) i szyszek (10)
   bake.py               wypala światło nieba i odbite do wierzchołków skał i gruntu
   scene.py              składa wszystko, eksportuje .blend i .glb
   render.py             rendery i porównanie ze zdjęciem

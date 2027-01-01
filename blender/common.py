@@ -105,14 +105,15 @@ class MeshBuilder:
         self.v, self.f, self.uv, self.col, self.n = [], [], [], [], 0
 
     def add(self, verts, faces, uvs=None, color=(1, 1, 1)):
-        """uvs: lista UV dla każdego narożnika każdej ściany (w kolejności faces)."""
+        """uvs: lista UV dla każdego narożnika każdej ściany (w kolejności faces). color: jeden albo po jednym na wierzchołek."""
         verts = np.asarray(verts, float)
         self.v.append(verts)
         self.f += [tuple(i + self.n for i in f) for f in faces]
         self.n += len(verts)
         corners = sum(len(f) for f in faces)
         self.uv.append(np.zeros((corners, 2)) if uvs is None else np.asarray(uvs, float).reshape(-1, 2))
-        self.col.append(np.tile(color, (corners, 1)))
+        color = np.asarray(color, float)
+        self.col.append(np.tile(color, (corners, 1)) if color.ndim == 1 else color[[i for f in faces for i in f]])
 
     def box(self, a, b, width, height, uv_scale=1.0, color=(1, 1, 1), up=(0, 0, 1), shift=0.0):
         """Belka od punktu a do b. width w poziomie, height w pionie, a i b to środki końców."""

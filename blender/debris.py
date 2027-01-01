@@ -1,7 +1,8 @@
 """Luźne drobiazgi na gruncie: kamyki, odłamki piaskowca, patyki, szyszki i korzenie.
 
 Prawdziwe bryły, nie rysunek: rzucają światłocień i zasłaniają się nawzajem, gdy się przechodzi.
-Każdy rodzaj to jeden lekki model w setkach instancji. Nie mają kolizji, więc nie zahaczają stóp.
+Każdy model to jedna siatka w dziesiątkach lub setkach instancji (patyki i szyszki: litter.py).
+Nie mają kolizji, więc nie zahaczają stóp.
 Leżą tam, gdzie zostawia je przyroda: odłamki pod ścianami, kamyki w żwirze i rynienkach, patyki
 i szyszki pod drzewami, korzenie przy dużych pniach.
 """
@@ -9,6 +10,7 @@ import bpy
 import numpy as np
 from mathutils import Matrix, Vector
 import config as cfg
+import litter
 import terrain
 from common import MeshBuilder, material, noise3, sample
 
@@ -40,64 +42,6 @@ def _chip(name, seed, mat, color):
     return _mesh(name, v, f, mat, False, color, .3)
 
 
-def _tube(mb, points, radii, sides, color, uv_len=.25):
-    """Rurka wzdłuż punktów (gałązka, korzeń). Końce zwężają się w szpic."""
-    p, n = np.asarray(points, float), len(points)
-    d = np.gradient(p, axis=0)
-    d /= np.linalg.norm(d, axis=1, keepdims=True)
-    side = np.cross(d, [.13, .09, 1.0])
-    side /= np.linalg.norm(side, axis=1, keepdims=True)
-    up = np.cross(side, d)
-    a = np.arange(sides) * 2 * np.pi / sides
-    v = (p[:, None] + np.asarray(radii)[:, None, None] * (np.cos(a)[None, :, None] * side[:, None] + np.sin(a)[None, :, None] * up[:, None])).reshape(-1, 3)
-    s = np.r_[0, np.cumsum(np.linalg.norm(np.diff(p, axis=0), axis=1))] / uv_len
-    f, uv = [], []
-    for j in range(n - 1):
-        for i in range(sides):
-            k = (i + 1) % sides
-            f.append((j * sides + i, j * sides + k, (j + 1) * sides + k, (j + 1) * sides + i))
-            uv += [(i / sides, s[j]), ((i + 1) / sides, s[j]), ((i + 1) / sides, s[j + 1]), (i / sides, s[j + 1])]
-    mb.add(v, f, uv, color)
-
-
-def _take(mb, name, mat):
-    ob = mb.build(name, mat, smooth=True)
-    me = ob.data
-    bpy.data.objects.remove(ob)
-    return me
-
-
-def _twig(name, seed, mat):
-    """Gałązka długa na metr, z krótkim bocznym pędem. Łamana, nie falista."""
-    rng = np.random.default_rng(seed)
-    x = np.array([-.5, -.22, .08, .3, .5])
-    p = np.c_[x, np.cumsum(rng.normal(0, .035, 5)), .018 + np.r_[0, rng.uniform(0, .02, 3), .035]]
-    mb = MeshBuilder()
-    _tube(mb, p, [.021, .019, .016, .011, .003], 4, (.85, .78, .68))
-    s = rng.choice([-1, 1])
-    _tube(mb, [p[2], p[2] + [.11, .07 * s, .02], p[2] + [.19, .16 * s, .015]], [.011, .007, .002], 3, (.85, .78, .68))
-    return _take(mb, name, mat)
-
-
-def _cone(mat):
-    """Szyszka świerka: wrzeciono z wystającymi rzędami łusek, leży na boku. Długość 1, skalę daje instancja."""
-    x = np.array([-.5, -.38, -.28, -.12, -.06, .12, .18, .34, .5])
-    r = np.array([.03, .17, .13, .21, .16, .20, .14, .12, .02])
-    v, f, uv, n = [], [], [], 6
-    for j, (a, b) in enumerate(zip(x, r)):
-        for i in range(n):
-            t = 2 * np.pi * (i + j * .5) / n
-            v.append((a, np.cos(t) * b, np.sin(t) * b + .14))
-    for j in range(len(x) - 1):
-        for i in range(n):
-            k = (i + 1) % n
-            f.append((j * n + i, j * n + k, (j + 1) * n + k, (j + 1) * n + i))
-            uv += [(i / n, j / 4), ((i + 1) / n, j / 4), ((i + 1) / n, (j + 1) / 4), (i / n, (j + 1) / 4)]
-    mb = MeshBuilder()
-    mb.add(v, f, uv, (.95, .68, .46))
-    return _take(mb, "szyszka", mat)
-
-
 def _roots(mb, x, y, a, s, rng):
     """Korzeń od pnia na zewnątrz. Kładzie się na gruncie, miejscami chowa się pod nim. Wspólna siatka, bo każdy jest inny."""
     t = np.linspace(0, 1, 8)
@@ -108,7 +52,7 @@ def _roots(mb, x, y, a, s, rng):
     lift = .06 * s * (1 - t) ** 3 + .030 * s * np.sin(t * 12 + rng.uniform(0, 6)) * np.minimum(t * 4, 1) - .25 * r - .02 * t
     inside = np.clip(px, .3, cfg.W - .3), np.clip(py, .3, cfg.H - .3)
     bx, by = cfg.to_blender(*inside)
-    _tube(mb, np.c_[bx, by, terrain.mesh_z(*inside) + lift], r, 5, (.56, .54, .48), .5)
+    litter.tube(mb, np.c_[bx, by, terrain.mesh_z(*inside) + lift], r, 5, (.56, .54, .48), .5)
 
 
 def _mesh(name, v, f, mat, smooth, color, height):
@@ -130,18 +74,18 @@ def _mesh(name, v, f, mat, smooth, color, height):
     return me
 
 
-def _lay(name, me, places, rng, sink, tilt):
-    """Układa instancje na siatce gruntu, zgodnie z jej nachyleniem. places: (x, y, rozmiar) albo (x, y, rozmiar, kąt)."""
+def _lay(name, me, places, rng, sink, tilt, reach=.12):
+    """Układa instancje na siatce gruntu, zgodnie z jej nachyleniem w promieniu reach (m). places: (x, y, rozmiar)."""
     root = bpy.data.objects.new(name, None)
     bpy.context.scene.collection.objects.link(root)
-    p = np.array([q[:3] for q in places])
-    z, e = terrain.mesh_z(p[:, 0], p[:, 1]), .12
+    p = np.array(places)
+    z, e = terrain.mesh_z(p[:, 0], p[:, 1]), reach
     sx = (terrain.mesh_z(p[:, 0] + e, p[:, 1]) - terrain.mesh_z(p[:, 0] - e, p[:, 1])) / (2 * e)
     sy = (terrain.mesh_z(p[:, 0], p[:, 1] - e) - terrain.mesh_z(p[:, 0], p[:, 1] + e)) / (2 * e)
     for i, q in enumerate(places):
         s = q[2]
         up = Vector((-sx[i] + rng.normal(0, tilt), -sy[i] + rng.normal(0, tilt), 1)).normalized()
-        turn = q[3] if len(q) > 3 else rng.random() * 2 * np.pi
+        turn = rng.random() * 2 * np.pi
         bx, by = cfg.to_blender(q[0], q[1])
         ob = bpy.data.objects.new(f"{name}.{i:04d}", me)
         ob.parent = root
@@ -154,7 +98,6 @@ def scatter(f, trees, blocked, rock_mat):
     """f: dno z floor.shape. trees: [(gatunek, x, y, skala)]. blocked(x, y, margines) pilnuje skał i kładki."""
     import floor
     rng = np.random.default_rng(808)
-    bark = material("patyki", bpy.data.images["bark_diff"])
     open_ = (f["near"] > .12) & (f["depth"] < -.004)               # poza skałą i wodą
 
     def pick(weight, n, lo, hi, power=1.0, group=1):
@@ -178,13 +121,29 @@ def scatter(f, trees, blocked, rock_mat):
     _lay("odlamek2", _chip("odlamek2", 8, rock_mat, DARK), chips[1::2], rng, .05, .14)
 
     big = [(k, x, y, s) for k, x, y, s in trees if s > .6]
-    under = np.zeros_like(f["near"])                               # gdzie spada z drzew
+    under = {k: np.zeros_like(f["near"]) for k in ("swierk", "sosna", "lisciaste")}     # gdzie co spada z drzew
+    # korony sięgają ziemi, więc pod samym drzewem nikt by nic nie zobaczył: drobiazgi leżą wieńcem wokół korony
     for k, x, y, s in big:
-        under = np.maximum(under, np.exp(-((floor.X - x) ** 2 + (floor.Y - y) ** 2) / (1.9 * s) ** 2) * (1.0 if k != "lisciaste" else .6))
-    twigs = pick((.5 * under + .03 + .10 * on) * (1 - f["moss"] * .5), 900, .25, .95, 1.6)
-    _lay("patyk1", _twig("patyk1", 1, bark), twigs[::2], rng, .0, .03)
-    _lay("patyk2", _twig("patyk2", 6, bark), twigs[1::2], rng, .0, .03)
-    _lay("szyszka", _cone(bark), pick(under ** 1.5 + .01, 640, .09, .15, 1.0, 2), rng, .03, .12)
+        under[k] = np.maximum(under[k], np.exp(-((np.hypot(floor.X - x, floor.Y - y) - 2.1 * s) / (.9 * s)) ** 2))
+    under["las"] = np.max([under["swierk"], under["sosna"], .6 * under["lisciaste"]], axis=0)
+    wood = litter.fibres(bpy.data.images["bark_diff"])
+    wood = material("patyki", wood)
+
+    def litter_of(models, total, weight, group, sink, tilt):
+        """Miejsca losujemy wspólnie dla wszystkich modeli z jednego drzewa, więc w kupce leżą obok siebie różne."""
+        share, n = sum(m[1] for m in models), 0
+        for where in dict.fromkeys(m[4] for m in models):
+            mine = [m for m in models if m[4] == where]
+            parts = np.array([m[1] for m in mine])
+            places = pick(weight(under[where]), int(total * parts.sum() / share), 0, 1, 1.5, group)
+            which = rng.choice(len(mine), len(places), p=parts / parts.sum())
+            for k, (me, _, lo, hi, _) in enumerate(mine):
+                chosen = [(x, y, lo + (hi - lo) * u) for (x, y, u), w in zip(places, which) if w == k]
+                _lay(me.name, me, chosen, rng, sink, tilt, max(.12, .35 * (lo + hi) / 2))
+            n += len(places)
+        return n
+    twigs = litter_of(litter.twigs(wood), 2800, lambda u: (.5 * u + .03 + .55 * on) * (1 - f["moss"] * .5), 2, .0, .03)
+    fallen = litter_of(litter.cones(wood), 1800, lambda u: u ** 1.5 + .008 + .22 * on, 3, .0, .12)
 
     mb, roots = MeshBuilder(), 0
     for k, x, y, s in big:
@@ -194,5 +153,5 @@ def scatter(f, trees, blocked, rock_mat):
             if not blocked(np.clip(x + np.cos(a) * 1.5 * s, .3, cfg.W - .3), np.clip(y + np.sin(a) * 1.5 * s, .3, cfg.H - .3), -.9):
                 _roots(mb, x, y, a, s, rng)
                 roots += 1
-    mb.build("korzenie", bark, smooth=True)
-    print("DROBIAZGI kamyki, odłamki, patyki, szyszki, korzenie:", 1900, len(chips), len(twigs), 640, roots)
+    mb.build("korzenie", material("korzenie", bpy.data.images["bark_diff"]), smooth=True)
+    print("DROBIAZGI kamyki, odłamki, patyki, szyszki, korzenie:", 1900, len(chips), twigs, fallen, roots)
