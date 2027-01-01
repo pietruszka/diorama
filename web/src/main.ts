@@ -65,6 +65,7 @@ async function main(): Promise<void> {
 
   const eye = new Vector3();
   const look = new Vector3();
+  const ahead = new Vector3();
 
   /** Obrót potrzebny, żeby z punktu from patrzeć na to. */
   function anglesTo(from: Vec3, to: Vec3): { yaw: number; pitch: number } {
@@ -171,7 +172,7 @@ async function main(): Promise<void> {
     markers.update(now / 1000, delta);
     sky.follow(player.position);
     debris.update(camera.position);
-    life?.update(camera.position, Math.min(delta, 0.05));
+    life?.update(camera.position, Math.min(delta, 0.05), camera.getWorldDirection(ahead));
     mirror?.update(camera, delta);
     renderer.render(scene, camera);
 

@@ -25,7 +25,7 @@ const UP = new Vector3(0, 1, 0);
 const HIDDEN = new Matrix4().makeScale(0, 0, 0);
 
 export class Life {
-  private readonly parts: { update(eye: Vector3, delta: number): void }[];
+  private readonly parts: { update(eye: Vector3, delta: number, ahead: Vector3): void }[];
 
   constructor(scene: Scene, renderer: WebGLRenderer, around: Surroundings, lowPower: boolean) {
     this.parts = [
@@ -36,9 +36,10 @@ export class Life {
     ];
   }
 
-  update(eye: Vector3, delta: number): void {
+  /** ahead: kierunek patrzenia, żeby liście spadały tam, gdzie je widać. */
+  update(eye: Vector3, delta: number, ahead: Vector3): void {
     RINGS.uRingTime.value += delta;
-    for (const part of this.parts) part.update(eye, delta);
+    for (const part of this.parts) part.update(eye, delta, ahead);
   }
 }
 
@@ -109,7 +110,7 @@ class Drips {
       d.fall += delta;
       const y = d.top - 0.5 * GRAVITY * d.fall * d.fall;
       if (y <= d.y) {
-        if (d.water) addRing(d.x, d.z, between(0.75, 1.1));
+        if (d.water) addRing(d.x, d.z, between(0.6, 0.9));
         this.burst(d);
         d.fall = -1;
         d.wait = d.pace * between(0.6, 1.5);
@@ -178,8 +179,8 @@ class Striders {
         if (this.wet(sx, sz)) this.list.push({ x: sx, z: sz, y, heading, aim: heading, speed: 0, wait: between(0, 2), size: between(1.2, 1.9) });
       }
     }
-    const material = new MeshStandardMaterial({ color: new Color(0.075, 0.055, 0.035), roughness: 0.55, side: DoubleSide });
-    patchLight(material, false);
+    // stały ciemny brąz: cienkie nogi oświetlane jak reszta sceny łapały odbicie nieba i znikały na wodzie
+    const material = new MeshBasicMaterial({ color: new Color(0.016, 0.011, 0.007), side: DoubleSide });
     this.mesh = swarmMesh(scene, striderGeometry(), material, 48);
   }
 
@@ -242,11 +243,11 @@ function striderGeometry(): BufferGeometry {
     };
     for (let k = 0; k < 3; k++) t.push(at(a, k), at(b, k), at(b, k + 1), at(a, k), at(b, k + 1), at(a, k + 1));
   };
-  const h = 0.009, ring = [[0.0026, h, 0.002], [0, h + 0.0024, 0.002], [-0.0026, h, 0.002], [0, h - 0.0016, 0.002]];
+  const h = 0.009, ring = [[0.0036, h, 0.002], [0, h + 0.0032, 0.002], [-0.0036, h, 0.002], [0, h - 0.0016, 0.002]];
   ring.forEach((p, i) => t.push(p, ring[(i + 1) % 4], [0, h, 0.013], ring[(i + 1) % 4], p, [0, h + 0.001, -0.012]));
   for (const side of [-1, 1]) {
-    for (const [knee, foot, r] of [[[0.016, 0.014, 0.012], [0.034, 0, 0.026], 0.0012], [[0.015, 0.013, -0.010], [0.029, 0, -0.030], 0.0012],
-      [[0.005, 0.008, 0.016], [0.007, 0, 0.022], 0.0009]] as [number[], number[], number][]) {
+    for (const [knee, foot, r] of [[[0.016, 0.014, 0.012], [0.034, 0, 0.026], 0.0019], [[0.015, 0.013, -0.010], [0.029, 0, -0.030], 0.0019],
+      [[0.005, 0.008, 0.016], [0.007, 0, 0.022], 0.0014]] as [number[], number[], number][]) {
       const k = [knee[0] * side, knee[1], knee[2]];
       rod([0.0015 * side, h, knee[2] * 0.3], k, r);
       rod(k, [foot[0] * side, foot[1], foot[2]], r * 0.7);
@@ -277,7 +278,7 @@ class Midges {
       if (collision.blocked(low.set(x, y + 0.3, z), high.set(x, y + 2.1, z))) continue; // np. kładka nad kałużą
       this.spots.push(new Vector3(x, y + 1.25 + 0.35 * Math.abs(Math.sin(x * 12.9 + z)), z));
     }
-    const each = lowPower ? 36 : 72;
+    const each = lowPower ? 40 : 80;
     const seed = new Float32Array(SWARMS * each * 4), slot = new Float32Array(SWARMS * each);
     for (let i = 0; i < slot.length; i++) {
       slot[i] = Math.floor(i / each);
@@ -288,7 +289,7 @@ class Midges {
     geometry.setAttribute('seed', new BufferAttribute(seed, 4));
     geometry.setAttribute('slot', new BufferAttribute(slot, 1));
     this.uniforms = UniformsUtils.merge([UniformsLib.fog, {
-      uTime: { value: 0 }, uHeight: { value: 1 }, uPale: { value: skyColors().horizon.multiplyScalar(0.5) },
+      uTime: { value: 0 }, uHeight: { value: 1 }, uPale: { value: skyColors().horizon.multiplyScalar(0.3) },
       uSwarm: { value: Array.from({ length: SWARMS }, () => new Vector3()) },
       uState: { value: Array.from({ length: SWARMS }, () => new Vector2()) }, // spłoszenie, widoczność
     }]);
@@ -327,6 +328,7 @@ const MIDGE_VERTEX = /* glsl */ `
   attribute float slot;
   varying float vAlpha;
   varying float vPale;
+  varying vec2 vTurn;
   #include <fog_pars_vertex>
   void main() {
     int i = int(slot + 0.5);
@@ -334,7 +336,7 @@ const MIDGE_VERTEX = /* glsl */ `
     float t = uTime * (0.8 + 0.5 * seed.w);
     // wolne krążenie całego roju, pętle każdej muszki i szybkie szarpnięcia w bok
     vec3 p = vec3(sin(t * 1.9 + a.x) + 0.6 * sin(t * 3.7 + a.y), sin(t * 1.3 + a.y) + 0.7 * sin(t * 4.3 + a.z), cos(t * 1.6 + a.z) + 0.6 * sin(t * 3.1 + a.w));
-    p *= vec3(0.17, 0.24, 0.17) * (0.45 + 0.75 * seed.x);
+    p *= vec3(0.11, 0.17, 0.11) * (0.4 + 0.8 * seed.x);
     p += 0.018 * sin(uTime * vec3(23.0, 19.0, 27.0) + a.yzx * 3.0);
     p += vec3(sin(uTime * 0.31 + slot), 0.5 * sin(uTime * 0.43 + slot * 2.0), cos(uTime * 0.27 + slot)) * 0.16;
     vec3 flee = normalize(vec3(seed.x - 0.5, 0.15 + 0.5 * seed.y, seed.z - 0.5));
@@ -342,9 +344,11 @@ const MIDGE_VERTEX = /* glsl */ `
     vec4 mvPosition = viewMatrix * vec4(uSwarm[i] + p, 1.0);
     gl_Position = projectionMatrix * mvPosition;
     float size = 0.0072 * (0.7 + 0.6 * seed.y) * projectionMatrix[1][1] * uHeight * 0.5 / max(-mvPosition.z, 0.1);
-    gl_PointSize = clamp(size, 2.0, 14.0);
+    gl_PointSize = clamp(size * 1.5, 2.5, 18.0);
     // skrzydełka łapią światło: na tle ciemnej skały widać jasne iskierki, na tle nieba ciemne kropki
-    vPale = smoothstep(0.35, 1.0, sin(uTime * (2.0 + 3.0 * seed.z) + a.w) * 0.5 + seed.z);
+    vPale = smoothstep(0.75, 1.25, sin(uTime * (2.0 + 3.0 * seed.z) + a.w) * 0.5 + seed.z);
+    float turn = a.x + sin(uTime * 2.3 + a.y) * 1.4;
+    vTurn = vec2(cos(turn), sin(turn));
     vAlpha = uState[i].y * min(1.0, 0.25 + 0.75 * size / 2.0);    // daleka muszka jest mniejsza niż piksel, więc blednie
     if (uState[i].y <= 0.0) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
     #include <fog_vertex>
@@ -353,10 +357,14 @@ const MIDGE_FRAGMENT = /* glsl */ `
   uniform vec3 uPale;
   varying float vAlpha;
   varying float vPale;
+  varying vec2 vTurn;
   #include <common>
   #include <fog_pars_fragment>
   void main() {
-    float d = length(gl_PointCoord - 0.5) * 2.0;
+    // podłużne ciałko w losowym kierunku, rozmyte lotem; kółko wyglądało jak pyłek albo śnieg
+    vec2 q = gl_PointCoord - 0.5;
+    q = vec2(q.x * vTurn.x + q.y * vTurn.y, q.y * vTurn.x - q.x * vTurn.y);
+    float d = length(q * vec2(1.0, 2.3)) * 2.0;
     gl_FragColor = vec4(mix(vec3(0.020, 0.017, 0.013), uPale, vPale), vAlpha * 0.9 * smoothstep(1.0, 0.45, d));
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
@@ -366,9 +374,8 @@ const MIDGE_FRAGMENT = /* glsl */ `
 // --- Igły i liście ------------------------------------------------------------------------
 
 type Flake = { p: Vector3; spin: Vector3; angle: number; phase: number; floor: number; water: boolean; life: number; speed: number; state: 'free' | 'air' | 'down' };
-const TREE_RANGE = 14;
 
-/** Co chwilę z pobliskiego drzewa spada igła albo liść. Na wodzie zostaje i pływa, na ziemi po chwili znika. */
+/** Co chwilę przed graczem spada igła albo liść. Na wodzie zostaje i pływa, na ziemi po chwili znika. */
 class Falling {
   private readonly kinds: { leafy: boolean; mesh: InstancedMesh; flakes: Flake[] }[];
   private readonly around: Surroundings;
@@ -381,7 +388,7 @@ class Falling {
 
   constructor(scene: Scene, around: Surroundings, lowPower: boolean) {
     this.around = around;
-    this.every = lowPower ? 1.6 : 0.9;
+    this.every = lowPower ? 1.2 : 0.7;
     const make = (leafy: boolean, geometry: BufferGeometry, colours: [number, number, number][]): Falling['kinds'][number] => {
       const material = new MeshStandardMaterial({ roughness: 0.8, side: DoubleSide });
       patchLight(material, false);
@@ -398,12 +405,12 @@ class Falling {
     ];
   }
 
-  update(eye: Vector3, delta: number): void {
+  update(eye: Vector3, delta: number, ahead: Vector3): void {
     this.time += delta;
     this.wait -= delta;
     if (this.wait <= 0) {
       this.wait = this.every * between(0.5, 1.6);
-      this.drop(eye);
+      this.drop(eye, ahead);
     }
     for (const { leafy, mesh, flakes } of this.kinds) {
       flakes.forEach((f, i) => {
@@ -436,18 +443,17 @@ class Falling {
     }
   }
 
-  private drop(eye: Vector3): void {
-    const near = this.around.trees.filter((t) => Math.hypot(t.x - eye.x, t.z - eye.z) < TREE_RANGE);
-    if (!near.length) return;
-    const tree = near[Math.floor(Math.random() * near.length)];
+  private drop(eye: Vector3, ahead: Vector3): void {
+    // wiatr roznosi je daleko, więc spadają też do przejść bez drzew; rodzaj wybiera najbliższe drzewo
+    const nearby = this.around.trees.map((t) => ({ t, d: Math.hypot(t.x - eye.x, t.z - eye.z) * between(0.5, 1.5) }));
+    const tree = nearby.reduce((a, b) => (b.d < a.d ? b : a)).t;
     const f = this.kinds.find((k) => k.leafy === tree.leafy)!.flakes.find((o) => o.state === 'free');
     if (!f) return;
-    // wiatr znosi je od drzewa w stronę gracza, więc część spada do przejść między skałami
-    const a = between(0, 2 * Math.PI), out = between(1.2, 2.6), drift = between(0, 0.8);
-    const x = tree.x + Math.cos(a) * out + (eye.x - tree.x) * drift, z = tree.z + Math.sin(a) * out + (eye.z - tree.z) * drift;
-    const top = eye.y + between(1.5, 4);
+    const heading = Math.atan2(ahead.z, ahead.x) + between(-0.6, 0.6) * (Math.random() < 0.75 ? 1 : 5), out = between(1.5, 7);
+    const x = eye.x + Math.cos(heading) * out, z = eye.z + Math.sin(heading) * out;
+    const top = eye.y + between(1.0, 3);
     const floor = this.around.collision.floorBelow(x, top, z, 12);
-    if (floor === null) return;
+    if (floor === null || floor > eye.y - 0.5) return; // wierzch skały albo ściana
     f.p.set(x, top, z);
     f.floor = floor + 0.012;
     f.speed = tree.leafy ? between(0.55, 0.85) : between(0.9, 1.3);
