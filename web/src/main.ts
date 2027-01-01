@@ -42,7 +42,7 @@ resize();
 async function main(): Promise<void> {
   const ui = new Ui(isTouchDevice);
   const sky = new Sky(scene, renderer, lowPower, params.get('nastroj') === 'dawne');
-  const { collision, puddles } = await loadWorld(scene, lowPower, (r) => ui.progress(r)).catch((error: unknown) => {
+  const { collision, puddles, debris } = await loadWorld(scene, lowPower, (r) => ui.progress(r)).catch((error: unknown) => {
     ui.fail('Nie udało się wczytać modelu. Odśwież stronę.');
     throw error;
   });
@@ -167,6 +167,7 @@ async function main(): Promise<void> {
     if (mode === 'walking') triggers.update(player.position, eye, player.lookDirection(look));
     markers.update(now / 1000, delta);
     sky.follow(player.position);
+    debris.update(camera.position);
     mirror?.update(camera, delta);
     renderer.render(scene, camera);
 
@@ -185,6 +186,7 @@ async function main(): Promise<void> {
 
   // uchwyt do testów i zabawy w konsoli, tylko z ?debug
   if (debug) Object.assign(window, { diorama: { player, scene, camera, mirror, renderer, viewpoints: VIEWPOINTS, mode: () => mode } });
+  await mirror?.prepare(camera);
   ui.ready();
   frames = 0;
   fpsFrom = performance.now();

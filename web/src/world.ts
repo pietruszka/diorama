@@ -8,6 +8,7 @@ import {
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { CollisionWorld } from './collision.ts';
+import { Debris, isDebris } from './debris.ts';
 import { GROUND, MOOD, SUN_DIRECTION, isBaked, patchLight, skyColors, useGroundLight } from './light.ts';
 import type { Puddle } from './reflections.ts';
 import { GROUND_SETS, patchGround, patchRock, type GroundMaps } from './rock.ts';
@@ -19,14 +20,14 @@ const ZENITH = new Color('#5b8dbd');
 const SUN_RIGHT = new Vector3(0, 1, 0).cross(SUN_DIRECTION).normalize();
 const SUN_UP = SUN_DIRECTION.clone().cross(SUN_RIGHT);
 /** Drobiazgi, które nie rzucają cienia (oszczędność). */
-const NO_SHADOW = /^(paproc|trawa|kamien|grunt)/;
+const NO_SHADOW = /^(paproc|trawa|kamien|grunt|kamyk|odlamek|patyk|szyszka|korzen)/;
 
-export async function loadWorld(scene: Scene, lowPower: boolean, onProgress: (ratio: number) => void): Promise<{ collision: CollisionWorld; puddles: Puddle[] }> {
+export async function loadWorld(scene: Scene, lowPower: boolean, onProgress: (ratio: number) => void): Promise<{ collision: CollisionWorld; puddles: Puddle[]; debris: Debris }> {
   const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
   const url = `${import.meta.env.BASE_URL}model/diorama.glb`;
   const [gltf, floor, maps, puddles] = await Promise.all([
     loader.loadAsync(url, (e) => e.total && onProgress(e.loaded / e.total)),
-    new TextureLoader().loadAsync(`${import.meta.env.BASE_URL}model/dno.webp`), // woda i błoto w przejściach
+    new TextureLoader().loadAsync(`${import.meta.env.BASE_URL}model/dno.webp`), // woda i błoto, kępy i koleiny, ślady butów
     loadGroundMaps(lowPower),
     lowPower ? [] : new FileLoader().setResponseType('json').loadAsync(`${import.meta.env.BASE_URL}model/kaluze.json`) as unknown as Promise<Puddle[]>,
   ]);
@@ -68,7 +69,7 @@ export async function loadWorld(scene: Scene, lowPower: boolean, onProgress: (ra
   const { map: rock, normalMap: rockNormal } = walls;
   patchRock(walls, rock, rockNormal, false, lowPower);
   patchRock(tops, rock, rockNormal, true, lowPower);
-  patchGround(ground.material as MeshStandardMaterial, floor, maps, lowPower);
+  patchGround(ground.material as MeshStandardMaterial, floor, maps, rock, rockNormal, lowPower);
   // ten sam materiał (np. drewno) bywa na siatkach z wypalonym światłem i bez niego: wtedy dwie wersje
   const lit = new Map<string, MeshStandardMaterial>();
   for (const mesh of meshes) {
@@ -89,10 +90,11 @@ export async function loadWorld(scene: Scene, lowPower: boolean, onProgress: (ra
   }
   useGroundLight(ground);
   scene.add(gltf.scene);
-  return { collision, puddles };
+  const debris = new Debris(meshes.filter((m): m is InstancedMesh => m instanceof InstancedMesh && isDebris(m)));
+  return { collision, puddles, debris };
 }
 
-/** Skany piasku, błota i ściółki. Telefon dostaje mniejsze pliki. */
+/** Skany piasku, błota, ściółki i żwiru. Telefon dostaje mniejsze pliki. */
 async function loadGroundMaps(lowPower: boolean): Promise<GroundMaps> {
   const loader = new TextureLoader();
   const load = async (name: string, colour: boolean): Promise<Texture> => {

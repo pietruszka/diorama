@@ -1,6 +1,6 @@
 /**
  * Zmniejsza wynik/diorama.glb do web/public/model/diorama.glb.
- * Maska wody i błota (blender/floor.py) -> web/public/model/dno.webp, bezstratnie.
+ * Maski gruntu (blender/floor.py: dno, formy, slady) -> web/public/model/dno.webp, jedna pod drugą, bezstratnie.
  * Lista kałuż (wysokość tafli, pole, punkty na wodzie) -> web/public/model/kaluze.json, dla lustra wody.
  * Tekstury -> AVIF do 2048 px, siatki -> meshopt. Instancje i nazwa "collision" zostają.
  */
@@ -13,7 +13,11 @@ import { MeshoptEncoder, MeshoptDecoder, MeshoptSimplifier } from 'meshoptimizer
 import sharp from 'sharp';
 
 const ROCK_QUALITY = 62;
-const input = fileURLToPath(new URL('../../wynik/diorama.glb', import.meta.url));
+// próbny model: DIORAMA_WYNIK=build/proba (tak samo jak w blender/build.sh, ścieżka od katalogu repozytorium)
+const trial = process.env.DIORAMA_WYNIK;
+const result = new URL(trial ? `../../${trial}/` : '../../wynik/', import.meta.url);
+const textures = trial ? new URL('tekstury/', result) : new URL('../../build/tekstury/', import.meta.url);
+const input = fileURLToPath(new URL('diorama.glb', result));
 const output = fileURLToPath(new URL('../public/model/diorama.glb', import.meta.url));
 
 await MeshoptEncoder.ready;
@@ -50,9 +54,18 @@ tops.getBaseColorTextureInfo().setTexCoord(0);
 tops.setNormalTexture(null);
 // grunt ma w przeglądarce własne skany (scripts/pack-ground.mjs)
 materials.grunt.setBaseColorTexture(null).setNormalTexture(null);
-const mask = fileURLToPath(new URL('../../build/tekstury/dno.png', import.meta.url));
-await sharp(mask).removeAlpha()
-  .webp({ lossless: true, effort: 6 }).toFile(fileURLToPath(new URL('../public/model/dno.webp', import.meta.url)));
+const mask = fileURLToPath(new URL('dno.png', textures));
+// trzy maski jedna pod drugą w jednym pliku: woda i błoto, formy (koleiny, żwir, skała, mech), ślady butów
+{
+  const parts = await Promise.all(['dno', 'formy', 'slady'].map((name) =>
+    sharp(fileURLToPath(new URL(`${name}.png`, textures))).removeAlpha().raw().toBuffer({ resolveWithObject: true })));
+  // formy i tak są wygładzane między punktami, więc grubsze stopnie nic nie zmieniają, a plik jest dużo mniejszy
+  const steps = [2, 12, 12];
+  parts[1].data.forEach((v, i) => (parts[1].data[i] = Math.max(0, Math.min(255, 128 + Math.round((v - 128) / steps[i % 3]) * steps[i % 3]))));
+  const { width, height } = parts[0].info;
+  await sharp(Buffer.concat(parts.map((p) => p.data)), { raw: { width, height: height * parts.length, channels: 3 } })
+    .webp({ lossless: true, effort: 6 }).toFile(fileURLToPath(new URL('../public/model/dno.webp', import.meta.url)));
+}
 
 await writePuddles();
 
@@ -92,7 +105,7 @@ if (baked < 5) throw new Error('W modelu brakuje wypalonego światła albo masek
 // Mapa normalnych skał: r i g to nachylenie, a w b (które da się odtworzyć) wkładamy wysokość.
 // AVIF 4:4:4 zamiast WebP: WebP zapisuje barwę w połowie rozdzielczości, a tu barwa to właśnie nachylenie.
 const rockNormal = walls.getNormalTexture();
-const heights = fileURLToPath(new URL('../../build/tekstury/piaskowiec_wysokosc.png', import.meta.url));
+const heights = fileURLToPath(new URL('piaskowiec_wysokosc.png', textures));
 const height = await sharp(heights).extractChannel(0).raw().toBuffer();
 const packed = await sharp(rockNormal.getImage()).removeAlpha().raw().toBuffer({ resolveWithObject: true });
 for (let i = 0; i < height.length; i++) packed.data[i * 3 + 2] = height[i];
