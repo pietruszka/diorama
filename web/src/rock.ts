@@ -243,6 +243,7 @@ const GROUND_HEAD = /* glsl */ `
   vec2 gSlope;
   vec3 gArea;                 // ile tu piasku, błota i ściółki
   float gTurn;                // który z dwóch ułożeń skanu: 0 = prosto, 1 = obrócony
+  float gLevel;               // poziom szczegółów głębi dla skanu o boku 1 m
   vec2 gDx, gDy;              // zmiana położenia między pikselami, dla wyboru poziomu szczegółów
   const vec3 TILE = vec3(2.0, 2.3, 2.0);                 // rozmiar skanów w metrach
   const float RELIEF = 0.070;                            // metry między najniższym a najwyższym punktem skanu
@@ -271,9 +272,14 @@ const GROUND_HEAD = /* glsl */ `
   }
   /** Grudy i dołki po kilkanaście centymetrów, których nie ma ani w siatce, ani w skanach. */
   float lumps(vec2 p) { return (textureGrad(uNoise, TURN * p / 2.3, TURN * gDx / 2.3, TURN * gDy / 2.3).a - 0.5) * 0.40; }
+  /**
+   * Wysokość dla głębi: bez szczegółów poniżej ok. 3 cm. Pojedyncze źdźbło byłoby pionową ścianką,
+   * po której skan rozciąga się w smugi i "zęby grzebienia"; drobne ziarno robi nachylenie i barwa.
+   */
   float scanHeight(sampler2D shape, vec2 p, float size) {
-    if (gTurn < 0.01 || gTurn > 0.99) return look(shape, p, size, gTurn > 0.5).b;
-    return mix(look(shape, p, size, false).b, look(shape, p, size, true).b, gTurn);
+    float level = gLevel - log2(size);
+    if (gTurn < 0.01 || gTurn > 0.99) return textureLod(shape, place(p, size, gTurn > 0.5), level).b;
+    return mix(textureLod(shape, place(p, size, false), level).b, textureLod(shape, place(p, size, true), level).b, gTurn);
   }
   /** Wysokość gruntu w punkcie p, od ok. 0 do 1. */
   float relief(vec2 p) {
@@ -288,7 +294,7 @@ const GROUND_HEAD = /* glsl */ `
    * bliższe ziarna zasłaniają dalsze. Zwraca punkt na mapie, który naprawdę widać.
    */
   vec2 dig(vec2 p, vec3 toEye, float amount) {
-    vec2 slide = -toEye.xz / max(toEye.y, 0.28) * RELIEF * amount;   // przesunięcie na całą głębokość
+    vec2 slide = -toEye.xz / max(toEye.y, 0.28) * RELIEF * 0.7 * amount;   // na całą głębokość; pełne RELIEF żłobi smugi na stromych grudach
     float steps = floor(mix(36.0, 16.0, toEye.y));
     float level = 1.0, step_ = 1.0 / steps;
     vec2 q = p - slide * 0.5;                                        // siatka leży w połowie wysokości
@@ -328,6 +334,7 @@ export function patchGround(material: MeshStandardMaterial, floor: Texture, maps
         gArea = vec3(sandShare * (1.0 - mudShare), mudShare, (1.0 - sandShare) * (1.0 - mudShare));
         gDx = dFdx(vWorld.xz);
         gDy = dFdy(vWorld.xz);
+        gLevel = max(log2(max(length(gDx), length(gDy)) * 1024.0), 5.0);
         vec3 toEye = cameraPosition - vWorld;
         float away = length(toEye);
         toEye /= away;
