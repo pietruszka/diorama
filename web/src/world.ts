@@ -90,6 +90,8 @@ export async function loadWorld(scene: Scene, lowPower: boolean, onProgress: (ra
     }
     mesh.material = material;
   }
+  // najdroższe na końcu: piksele zasłonięte skałą, drzewem albo kamykiem w ogóle się nie policzą
+  ground.renderOrder = 1;
   useGroundLight(ground);
   scene.add(gltf.scene);
   const debris = new Debris(meshes.filter((m): m is InstancedMesh => m instanceof InstancedMesh && isDebris(m)));
@@ -156,6 +158,7 @@ export class Sky {
     scene.add(this.sun, this.sun.target);
 
     this.dome = new Mesh(new SphereGeometry(400, 32, 16), skyMaterial());
+    this.dome.renderOrder = 2; // za wszystkim, więc chmury liczą się tylko tam, gdzie widać niebo
     scene.add(this.dome);
     if (oldLight) this.useOldLight(scene, renderer);
     else this.useOvercast(scene, renderer);

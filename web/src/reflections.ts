@@ -22,6 +22,9 @@ export const MIRROR = {
   uMirrorOn: { value: 0 },
 };
 
+/** 1 = grunt z głębią (rock.ts). W lustrze 0: odbija się głównie skała i niebo, a głębia jest najdroższa. */
+export const GROUND_DEPTH = { uGroundDepth: { value: 1 } };
+
 const RANGE = 18;        // dalej woda zajmuje już tylko kilka pikseli
 const NEAR_POINT = 0.9;  // promień wody wokół zapisanego punktu, m
 const FADE = 5;          // ile razy na sekundę zdążyłoby się włączyć i zgasnąć
@@ -142,11 +145,13 @@ export class WaterMirror {
     const on = MIRROR.uMirrorOn.value;
     MIRROR.uMirrorOn.value = 0;
     MIRROR.uMirror.value = null;
+    GROUND_DEPTH.uGroundDepth.value = 0;
     renderer.setRenderTarget(target);
     renderer.render(this.scene, mirror);
     renderer.setRenderTarget(null);
     this.cost = { calls: renderer.info.render.calls, triangles: renderer.info.render.triangles };
     MIRROR.uMirrorOn.value = on;
+    GROUND_DEPTH.uGroundDepth.value = 1;
     MIRROR.uMirror.value = target.texture;
     MIRROR.uMirrorY.value = y;
   }

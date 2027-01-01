@@ -45,7 +45,7 @@ const page = await (await browser.newContext({ viewport: { width: 1440, height: 
 let failed = false;
 page.on('console', (m) => ['error', 'warning'].includes(m.type()) && (failed = true, console.log('konsola:', m.text())));
 page.on('pageerror', (e) => (failed = true, console.log('wyjątek:', e.message)));
-await page.goto(`${process.env.URL ?? 'http://localhost:4173'}/?debug&${query}`);
+await page.goto(`${process.env.URL ?? 'http://localhost:4173'}/?debug&ostro&${query}`);
 await page.waitForSelector('#start-button:enabled', { timeout: 60000 });
 await page.click('#start-button');
 await page.addStyleTag({ content: '#prompt, #crosshair, #debug { display: none !important }' });

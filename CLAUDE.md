@@ -70,6 +70,8 @@ replace it with a script run unless asked. The script writes to `build/` (git-ig
   `web/public/model/kaluze.json` (written by `optimize-model`). `?lustro=nie` turns it off for comparison.
 - Slow? `?debug`, then key P (or `await pomiar()` in the console): `web/src/perf.ts` draws the current view without one part at a time and lists the milliseconds
   each part costs. Name new meshes so that they match a pattern in `PARTS`. Part costs overlap, so they do not add up to the whole frame.
+- `web/src/sharpness.ts` lowers the resolution by itself below 50 FPS. Add `?ostro` for pictures, comparisons and timing. The ground is by far the dearest
+  part: keep `dig()` in `rock.ts` at few steps and read a scan only where it lies. Ground and sky draw last (`renderOrder`), so hidden pixels cost nothing.
 - Trial rebuild without touching `wynik/`: `DIORAMA_WYNIK=build/proba blender/build.sh`, then the same variable for `npm run optimize-model`. `DIORAMA_WYPALANIE=1x12` gives a quick, noisy bake.
 - User-facing text and code comments are in Polish. The rock is sandstone
   (Piotr confirmed; the original brief said granite).

@@ -177,6 +177,9 @@ Shader to mały program, który karta graficzna uruchamia dla każdego piksela. 
 
   ![Lustro przed i po](wynik/swiatlo/porownanie-lustro.jpg)
 
+- **Płynność**: najwięcej kosztuje grunt, bo jego wygląd liczy się osobno dla każdego piksela. Gdy komputer nie nadąża, spacer
+  sam rysuje trochę mniej pikseli (`sharpness.ts`), a potem wraca do pełnej ostrości. `?ostro` to wyłącza. Żeby sprawdzić, co
+  spowalnia, dopisz `?debug`, stań w wolnym miejscu i naciśnij **P**: w rogu pojawi się koszt każdej części w milisekundach.
 - **Telefon** dostaje prostszą wersję: dwa rzuty zamiast trzech i bez drobnych szczegółów z bliska.
   `?lekko` włącza ją na komputerze.
 - Faktura piaskowca powstaje w `textures.py`. Nie ma w niej cudzych zdjęć (skany ma tylko grunt).

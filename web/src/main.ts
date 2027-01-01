@@ -10,6 +10,7 @@ import { Life } from './life.ts';
 import { Markers } from './markers.ts';
 import { Player } from './player.ts';
 import { WaterMirror } from './reflections.ts';
+import { Sharpness } from './sharpness.ts';
 import { TriggerSystem, type Vec3 } from './triggers.ts';
 import { Ui } from './ui.ts';
 import { START, VIEWPOINTS, type Viewpoint } from './viewpoints.ts';
@@ -30,9 +31,12 @@ const scene = new Scene();
 const camera = new PerspectiveCamera(70, 1, 0.08, 500);
 camera.rotation.order = 'YXZ'; // najpierw obrót w poziomie, potem w pionie: horyzont się nie przechyla
 
+/** Zmniejsza liczbę pikseli, gdy brakuje płynności. ?ostro wyłącza to, do porównań i zdjęć. */
+const sharpness = params.has('ostro') ? null : new Sharpness(resize);
+
 function resize(): void {
   // ekrany telefonów mają gęstość 3x; rysowanie 9x więcej pikseli zabiłoby płynność
-  renderer.setPixelRatio(Math.min(devicePixelRatio, isTouchDevice ? 1.5 : 2));
+  renderer.setPixelRatio(Math.min(devicePixelRatio, isTouchDevice ? 1.5 : 2) * (sharpness?.scale ?? 1));
   renderer.setSize(innerWidth, innerHeight, false);
   camera.aspect = innerWidth / innerHeight;
   camera.updateProjectionMatrix();
@@ -150,11 +154,13 @@ async function main(): Promise<void> {
   let previous = performance.now();
   let frames = 0;
   let fpsFrom = previous;
+  let ready = false;
   let resultUntil = 0; // do tej chwili pole licznika pokazuje wynik pomiaru
 
   const draw = (now: number): void => {
     const delta = Math.min(Math.max(now - previous, 0) / 1000, 0.25);
     previous = now;
+    if (ready) sharpness?.update(delta);
 
     input.apply();
     if (mode === 'walking') player.update(delta);
@@ -184,7 +190,7 @@ async function main(): Promise<void> {
       debugBox.textContent =
         `${Math.round((frames * 1000) / (now - fpsFrom))} FPS  ${calls} wywołań  ${Math.round(triangles / 1000)} tys. trójkątów` +
         `${mirror?.cost.calls ? `  + lustro ${mirror.cost.calls} / ${Math.round(mirror.cost.triangles / 1000)} tys.` : ''}\n` +
-        `mapa ${(x + 60).toFixed(1)}, ${(z + 45).toFixed(1)}  wys. ${y.toFixed(2)}`;
+        `mapa ${(x + 60).toFixed(1)}, ${(z + 45).toFixed(1)}  wys. ${y.toFixed(2)}  ostrość ${Math.round((sharpness?.scale ?? 1) * 100)}%`;
       frames = 0;
       fpsFrom = now;
     }
@@ -212,6 +218,7 @@ async function main(): Promise<void> {
   if (debug) Object.assign(window, { diorama: { player, scene, camera, mirror, life, renderer, viewpoints: VIEWPOINTS, mode: () => mode } });
   await mirror?.prepare(camera);
   ui.ready();
+  ready = true;
   frames = 0;
   fpsFrom = performance.now();
 }
