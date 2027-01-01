@@ -1,9 +1,10 @@
 /**
  * Zmniejsza wynik/diorama.glb do web/public/model/diorama.glb.
  * Maska wody i błota (blender/floor.py) -> web/public/model/dno.webp, bezstratnie.
+ * Lista kałuż (wysokość tafli, pole, punkty na wodzie) -> web/public/model/kaluze.json, dla lustra wody.
  * Tekstury -> AVIF do 2048 px, siatki -> meshopt. Instancje i nazwa "collision" zostają.
  */
-import { stat } from 'node:fs/promises';
+import { stat, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { Logger, NodeIO } from '@gltf-transform/core';
 import { ALL_EXTENSIONS, EXTMeshGPUInstancing, EXTTextureAVIF } from '@gltf-transform/extensions';
@@ -47,8 +48,11 @@ for (const primitive of root.listMeshes().flatMap((m) => m.listPrimitives())) {
 }
 tops.getBaseColorTextureInfo().setTexCoord(0);
 tops.setNormalTexture(null);
-await sharp(fileURLToPath(new URL('../../build/tekstury/dno.png', import.meta.url))).removeAlpha()
+const mask = fileURLToPath(new URL('../../build/tekstury/dno.png', import.meta.url));
+await sharp(mask).removeAlpha()
   .webp({ lossless: true, effort: 6 }).toFile(fileURLToPath(new URL('../public/model/dno.webp', import.meta.url)));
+
+await writePuddles();
 
 // Grunt: usuwamy trójkąty tam, gdzie jest płasko. Kształt może się zmienić o 6 mm; barwa i światło też
 // się liczą, żeby nie zniknęły cienie. Brzegi (styk gęstej i rzadkiej siatki) zostają bez zmian.
@@ -115,3 +119,46 @@ const instanced = root.listNodes().filter((n) => n.getExtension(EXTMeshGPUInstan
 const collision = root.listNodes().some((n) => n.getName() === 'collision');
 console.log(`${await mb(input)} -> ${await mb(output)}, grup instancji: ${instanced}, collision: ${collision}`);
 if (!instanced || !collision) throw new Error('Zgubione instancje albo obiekt "collision"');
+
+/** Zbiera kałuże z maski dna (czerwony > 0,5 to woda), a wysokość tafli z gruntu, póki siatka jest jeszcze gęsta. */
+async function writePuddles() {
+  const { data, info } = await sharp(mask).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+  const { width: W, height: H, channels } = info;
+  const id = new Int32Array(W * H);
+  const puddles = [];
+  for (let start = 0; start < W * H; start++) {
+    if (id[start] || data[start * channels] <= 128) continue;
+    const cells = [start];
+    id[start] = puddles.length + 1;
+    for (let i = 0; i < cells.length; i++) {
+      const c = cells[i], col = c % W;
+      for (const n of [col > 0 ? c - 1 : -1, col < W - 1 ? c + 1 : -1, c - W, c + W])
+        if (n >= 0 && n < W * H && !id[n] && data[n * channels] > 128) id[n] = id[start], cells.push(n);
+    }
+    puddles.push({ cells, heights: [] });
+  }
+  const at = (c) => [((c % W) + 0.5) * 120 / W - 60, (Math.floor(c / W) + 0.5) * 90 / H - 45];
+  const node = root.listNodes().find((n) => n.getName() === 'grunt');
+  const position = node.getMesh().listPrimitives()[0].getAttribute('POSITION');
+  const [tx, ty, tz] = node.getWorldTranslation();
+  for (let i = 0, p = []; i < position.getCount(); i++) {
+    position.getElement(i, p);
+    const k = id[Math.floor((p[2] + tz + 45) / 90 * H) * W + Math.floor((p[0] + tx + 60) / 120 * W)];
+    if (k) puddles[k - 1].heights.push(p[1] + ty);
+  }
+  const out = puddles.filter((p) => p.heights.length).map(({ cells, heights }) => {
+    heights.sort((a, b) => a - b);
+    // punkty jak najdalej od siebie, żeby opisały także długą, wąską kałużę
+    const points = [at(cells[cells.length >> 1])];
+    const far = (c) => Math.min(...points.map((q) => Math.hypot(at(c)[0] - q[0], at(c)[1] - q[1])));
+    while (points.length < 8) {
+      const next = cells.reduce((best, c) => (far(c) > best[0] ? [far(c), c] : best), [0.9, -1])[1];
+      if (next < 0) break;
+      points.push(at(next));
+    }
+    const round = (v, n) => Number(v.toFixed(n));
+    return { y: round(heights[heights.length >> 1], 4), area: round(cells.length * 10800 / (W * H), 2), points: points.map((p) => p.map((v) => round(v, 2))) };
+  });
+  await writeFile(fileURLToPath(new URL('../public/model/kaluze.json', import.meta.url)), JSON.stringify(out));
+  console.log(`kałuże: ${out.length}, tafla od ${Math.min(...out.map((p) => p.y))} do ${Math.max(...out.map((p) => p.y))} m`);
+}

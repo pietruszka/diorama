@@ -8,6 +8,7 @@ import { PCFShadowMap, PerspectiveCamera, Scene, Vector3, WebGLRenderer } from '
 import { Input, isTouchDevice } from './input.ts';
 import { Markers } from './markers.ts';
 import { Player } from './player.ts';
+import { WaterMirror } from './reflections.ts';
 import { TriggerSystem, type Vec3 } from './triggers.ts';
 import { Ui } from './ui.ts';
 import { START, VIEWPOINTS, type Viewpoint } from './viewpoints.ts';
@@ -41,11 +42,13 @@ resize();
 async function main(): Promise<void> {
   const ui = new Ui(isTouchDevice);
   const sky = new Sky(scene, renderer, lowPower, params.get('nastroj') === 'dawne');
-  const world = await loadWorld(scene, lowPower, (r) => ui.progress(r)).catch((error: unknown) => {
+  const { collision, puddles } = await loadWorld(scene, lowPower, (r) => ui.progress(r)).catch((error: unknown) => {
     ui.fail('Nie udało się wczytać modelu. Odśwież stronę.');
     throw error;
   });
-  const player = new Player(world);
+  const player = new Player(collision);
+  // ?lustro=nie wyłącza odbicia skał, do porównania obrazu i płynności
+  const mirror = lowPower || params.get('lustro') === 'nie' ? null : new WaterMirror(renderer, scene, puddles, collision);
   const input = new Input(player, canvas);
   const markers = new Markers(scene, VIEWPOINTS);
   const triggers = new TriggerSystem(
@@ -164,6 +167,7 @@ async function main(): Promise<void> {
     if (mode === 'walking') triggers.update(player.position, eye, player.lookDirection(look));
     markers.update(now / 1000, delta);
     sky.follow(player.position);
+    mirror?.update(camera, delta);
     renderer.render(scene, camera);
 
     frames++;
@@ -171,7 +175,8 @@ async function main(): Promise<void> {
       const { x, y, z } = player.position;
       const { calls, triangles } = renderer.info.render;
       debugBox.textContent =
-        `${Math.round((frames * 1000) / (now - fpsFrom))} FPS  ${calls} wywołań  ${Math.round(triangles / 1000)} tys. trójkątów\n` +
+        `${Math.round((frames * 1000) / (now - fpsFrom))} FPS  ${calls} wywołań  ${Math.round(triangles / 1000)} tys. trójkątów` +
+        `${mirror?.cost.calls ? `  + lustro ${mirror.cost.calls} / ${Math.round(mirror.cost.triangles / 1000)} tys.` : ''}\n` +
         `mapa ${(x + 60).toFixed(1)}, ${(z + 45).toFixed(1)}  wys. ${y.toFixed(2)}`;
       frames = 0;
       fpsFrom = now;
@@ -179,7 +184,7 @@ async function main(): Promise<void> {
   });
 
   // uchwyt do testów i zabawy w konsoli, tylko z ?debug
-  if (debug) Object.assign(window, { diorama: { player, scene, camera, renderer, viewpoints: VIEWPOINTS, mode: () => mode } });
+  if (debug) Object.assign(window, { diorama: { player, scene, camera, mirror, renderer, viewpoints: VIEWPOINTS, mode: () => mode } });
   ui.ready();
   frames = 0;
   fpsFrom = performance.now();

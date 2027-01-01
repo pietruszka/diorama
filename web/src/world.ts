@@ -1,6 +1,6 @@
 /** Świat: model z Blendera, niebo, światło i mgła. */
 import {
-  AgXToneMapping, BackSide, ClampToEdgeWrapping, Color, DirectionalLight, DoubleSide, FogExp2, HemisphereLight, InstancedMesh, LinearFilter, Mesh,
+  AgXToneMapping, BackSide, ClampToEdgeWrapping, Color, DirectionalLight, DoubleSide, FileLoader, FogExp2, HemisphereLight, InstancedMesh, LinearFilter, Mesh,
   MeshStandardMaterial,
   NeutralToneMapping, PMREMGenerator, Scene, ShaderMaterial, SphereGeometry, TextureLoader, Vector2, Vector3,
   type WebGLRenderer,
@@ -9,6 +9,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { CollisionWorld } from './collision.ts';
 import { GROUND, MOOD, SUN_DIRECTION, isBaked, patchLight, skyColors, useGroundLight } from './light.ts';
+import type { Puddle } from './reflections.ts';
 import { patchGround, patchRock } from './rock.ts';
 
 /** Kolory dawnego nieba, tylko do porównania. */
@@ -20,12 +21,13 @@ const SUN_UP = SUN_DIRECTION.clone().cross(SUN_RIGHT);
 /** Drobiazgi, które nie rzucają cienia (oszczędność). */
 const NO_SHADOW = /^(paproc|trawa|kamien|grunt)/;
 
-export async function loadWorld(scene: Scene, lowPower: boolean, onProgress: (ratio: number) => void): Promise<CollisionWorld> {
+export async function loadWorld(scene: Scene, lowPower: boolean, onProgress: (ratio: number) => void): Promise<{ collision: CollisionWorld; puddles: Puddle[] }> {
   const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
   const url = `${import.meta.env.BASE_URL}model/diorama.glb`;
-  const [gltf, floor] = await Promise.all([
+  const [gltf, floor, puddles] = await Promise.all([
     loader.loadAsync(url, (e) => e.total && onProgress(e.loaded / e.total)),
     new TextureLoader().loadAsync(`${import.meta.env.BASE_URL}model/dno.webp`), // woda i błoto w przejściach
+    lowPower ? [] : new FileLoader().setResponseType('json').loadAsync(`${import.meta.env.BASE_URL}model/kaluze.json`) as unknown as Promise<Puddle[]>,
   ]);
   floor.flipY = false; // wiersz 0 = północ, jak na mapie
   floor.wrapS = floor.wrapT = ClampToEdgeWrapping;
@@ -65,7 +67,7 @@ export async function loadWorld(scene: Scene, lowPower: boolean, onProgress: (ra
   const { map: rock, normalMap: rockNormal } = walls;
   patchRock(walls, rock, rockNormal, false, lowPower);
   patchRock(tops, rock, rockNormal, true, lowPower);
-  patchGround(ground.material as MeshStandardMaterial, floor);
+  patchGround(ground.material as MeshStandardMaterial, floor, !lowPower);
   // ten sam materiał (np. drewno) bywa na siatkach z wypalonym światłem i bez niego: wtedy dwie wersje
   const lit = new Map<string, MeshStandardMaterial>();
   for (const mesh of meshes) {
@@ -86,7 +88,7 @@ export async function loadWorld(scene: Scene, lowPower: boolean, onProgress: (ra
   }
   useGroundLight(ground);
   scene.add(gltf.scene);
-  return collision;
+  return { collision, puddles };
 }
 
 /**

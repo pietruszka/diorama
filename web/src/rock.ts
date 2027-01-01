@@ -9,6 +9,7 @@ import {
   DataTexture, LinearFilter, LinearMipmapLinearFilter, MeshStandardMaterial, RepeatWrapping, RGBAFormat,
   type Texture, type WebGLProgramParametersWithUniforms,
 } from 'three';
+import { MIRROR } from './reflections.ts';
 
 /** Kafelek szumu liczony przy starcie (nic nie waży w pobieraniu). rg = nachylenie mchu, b = wysokość mchu, a = plamy. */
 function makeNoise(): DataTexture {
@@ -196,12 +197,27 @@ export function patchRock(material: MeshStandardMaterial, rock: Texture, rockNor
  * floor to maska z blender/floor.py: r = głębokość wody od -15 do +15 cm (0,5 = brzeg), g = błoto,
  * b = odległość od skały / 4 m. Siatka ma w kałuży płaską taflę, a dno i brzeg dorysowuje shader.
  */
-export function patchGround(material: MeshStandardMaterial, floor: Texture): void {
-  material.customProgramCacheKey = () => 'grunt';
+const MIRROR_UNIFORMS = 'uniform sampler2D uMirror;\nuniform mat4 uMirrorMatrix;\nuniform float uMirrorY;\nuniform float uMirrorOn;\n';
+
+/** Odbicie skał z reflections.ts zamiast samego nieba. Cienka woda na brzegu odbija nieostro. */
+const MIRROR_LOOKUP = /* glsl */ `
+  {
+    float level = 1.0 - smoothstep(0.012, 0.035, abs(vWorld.y - uMirrorY));
+    float share = uMirrorOn * level * max(gWater, gFilm * 0.7);
+    if (share > 0.001) {
+      vec4 at = uMirrorMatrix * vec4(vWorld, 1.0);
+      vec2 ripple = (texture2D(uNoise, vWorld.xz / 3.1).ba - 0.5) * 0.006;   // ledwo widoczne drżenie tafli
+      radiance = mix(radiance, textureLod(uMirror, at.xy / at.w + ripple, (1.0 - gWater) * 3.0).rgb, share);
+    }
+  }
+  #include <lights_fragment_end>`;
+
+export function patchGround(material: MeshStandardMaterial, floor: Texture, mirror: boolean): void {
+  material.customProgramCacheKey = () => `grunt|lustro:${mirror}`;
   material.onBeforeCompile = (shader: WebGLProgramParametersWithUniforms) => {
-    Object.assign(shader.uniforms, NOISE, { uFloor: { value: floor } });
+    Object.assign(shader.uniforms, NOISE, { uFloor: { value: floor } }, mirror ? MIRROR : {});
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform sampler2D uNoise;\nuniform sampler2D uFloor;\nfloat gWet, gFilm, gWater;')
+      .replace('#include <common>', `#include <common>\nuniform sampler2D uNoise;\nuniform sampler2D uFloor;\n${mirror ? MIRROR_UNIFORMS : ''}float gWet, gFilm, gWater;`)
       .replace('#include <color_fragment>', /* glsl */ `#include <color_fragment>
         float blot = texture2D(uNoise, vWorld.xz / 2.3).a;
         float blot2 = texture2D(uNoise, vWorld.xz / 7.9 + 0.4).a;
@@ -219,17 +235,18 @@ export function patchGround(material: MeshStandardMaterial, floor: Texture): voi
         diffuseColor.rgb *= mix(vec3(1.0), vec3(0.55, 0.52, 0.47), gWet);
         if (gWater > 0.0) {
           float depth = max(rim, 0.0);
-          vec3 bed = mix(diffuseColor.rgb, vec3(0.014, 0.0105, 0.0075) * (0.6 + 0.8 * blot), smoothstep(0.0, 0.05, depth));
+          vec3 bed = mix(diffuseColor.rgb, vec3(0.023, 0.0185, 0.0135) * (0.6 + 0.8 * blot), smoothstep(0.0, 0.05, depth));
           vec3 toEye = normalize(cameraPosition - vWorld);
           float slant = sqrt(1.0 - (1.0 - toEye.y * toEye.y) / 1.777);     // cosinus kąta pod wodą, po załamaniu
           vec3 passed = exp(-vec3(3.5, 7.5, 22.0) * depth * (1.0 + 1.0 / slant));   // pochłanianie na metr
-          vec3 silt = vec3(0.0060, 0.0048, 0.0032);                         // trochę zawiesiny w wodzie
+          vec3 silt = vec3(0.0100, 0.0084, 0.0062);                         // trochę zawiesiny w wodzie
           diffuseColor.rgb = mix(diffuseColor.rgb, bed * passed + silt * (1.0 - passed), gWater);
         }`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(mix(mix(0.96, 0.5, gWet), 0.25, gFilm), 0.05, gWater);')
       // three.js zakłada 4% odbicia na wprost, woda ma 2%: patrząc z góry, widać dno zamiast nieba
       .replace('#include <lights_physical_fragment>', /* glsl */ `#include <lights_physical_fragment>
         material.specularColor = material.specularColorBlended = vec3(mix(0.04, 0.02, max(gFilm, gWater)));`)
+      .replace('#include <lights_fragment_end>', mirror ? MIRROR_LOOKUP : '#include <lights_fragment_end>')
       .replace('#include <normal_fragment_maps>', /* glsl */ `#include <normal_fragment_maps>
         normal = normalize(mix(normal, (viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz, max(gWater, gFilm * 0.9)));   // cienka woda wygładza ziarno gruntu`);
   };

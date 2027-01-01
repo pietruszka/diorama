@@ -60,6 +60,7 @@ web/src/
   world.ts              wczytanie modelu, niebo, światło, mgła
   light.ts, mood.json   pochmurne światło i odczyt światła wypalonego w Blenderze
   rock.ts               powierzchnia skał i gruntu: faktura, wilgoć, glony, mech, kałuże
+  reflections.ts        odbicie skał w najważniejszej kałuży (tylko komputer)
   collision.ts          pytania do siatki kolizji (BVH)
   player.ts             fizyka chodzenia
   input.ts              mysz, klawiatura, dotyk
@@ -138,9 +139,16 @@ Shader to mały program, który karta graficzna uruchamia dla każdego piksela. 
 - **Glony** to cienki nalot nisko na ścianach. **Mech** to osobna, matowa i wypukła warstwa na półkach
   i wierzchach. Najpierw wypełnia zagłębienia. Ze zdjęcia z góry bierzemy tylko to, gdzie rośnie.
 - **Kałuże** rysuje shader gruntu tam, gdzie obrazek `dno.webp` ma wodę (1 piksel = 10 cm). Woda jest przezroczysta i brązowa: przy brzegu widać dno, na środku robi się
-  ciemna. Odbija niebo tylko tam, gdzie nie zasłania go skała. Prawdziwego odbicia skał jeszcze nie ma.
+  ciemna. Odbija niebo tylko tam, gdzie nie zasłania go skała. Na komputerze skały i drzewa odbijają się
+  naprawdę w jednej, najlepiej widocznej kałuży; pozostałe odbijają samo niebo.
 
   ![Dno przed i po](wynik/swiatlo/porownanie-dno.jpg)
+
+- **Lustro** (`reflections.ts`): scenę rysujemy drugi raz, z kamery odbitej pod taflą. Kosztuje to drugie tyle
+  trójkątów, ale tylko wtedy, gdy w kadrze jest woda. Po dopisaniu `?debug` widać ten koszt obok liczby FPS,
+  a `?debug&lustro=nie` wyłącza lustro do porównania. Telefon rysuje bez lustra.
+
+  ![Lustro przed i po](wynik/swiatlo/porownanie-lustro.jpg)
 
 - **Telefon** dostaje prostszą wersję: dwa rzuty zamiast trzech i bez drobnych szczegółów z bliska.
   `?lekko` włącza ją na komputerze.
