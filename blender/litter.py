@@ -179,21 +179,27 @@ def _cone(name, mat, seed, width, scales, opening, color, tip, shape=.9, size=1.
     opening: 0 zamknięta, 1 otwarta szeroko. shape: gdzie jest najgrubsza (mniej = bliżej szypułki). eaten: od czubka
     zjedzona przez wiewiórkę, zostaje trzpień z resztkami łusek. start: od tego miejsca jest odłamana.
     """
-    if not far:                                               # z daleka wystarczy kilkanaście dużych łusek
-        FAR[name] = _cone(name + "_daleko", mat, seed, width, max(8, scales // 4), opening, color, tip, shape, size * 1.9, bend, start, eaten, ragged, True)
+    if not far:
+        FAR[name] = _cone(name + "_daleko", mat, seed, width, scales, opening, color, tip, shape, size, bend, start, eaten, ragged, True)
     rng = np.random.default_rng(seed)
     mb = MeshBuilder()
-    rings, sides = (4, 4) if far else (6, 6)
 
     def body(t):
         """Promień wrzeciona w miejscu t (0 = szypułka, 1 = czubek)."""
         return width * np.sin(np.pi * np.clip(t, .02, .985) ** shape) ** .62
     core_w = .62 - .34 * opening
     lift = width * (.62 + .30 * opening)
-    t = np.linspace(start, 1, rings)
+    t = np.linspace(start, 1, 6)
     axis = lambda u: np.stack([np.asarray(u) - .5, bend * (1 - (2 * np.asarray(u) - 1) ** 2), np.full(np.shape(u), lift)], -1)   # noqa: E731
+    if far:                                                   # z daleka: zamknięte wrzeciono w jasne i ciemne pierścienie, bez osobnych łusek
+        t = np.linspace(start, 1, 8)
+        light = np.arange(8) % 2 == 1
+        r = body(t) * (.90 + .10 * opening) * np.where(light, 1.08, .88) * np.where(t > 1 - eaten, .45, 1)
+        tube(mb, axis(t), np.maximum(r, .012), 6, np.where(light[:, None], np.array(color) * .6 + np.array(tip) * .3, np.array(color) * .55), ends=(start > 0, False))
+        mb.col[0] = mb.col[0] * (.25 + .85 * np.clip(mb.v[0][[i for q in mb.f[:42] for i in q], 2:] / (1.5 * lift), 0, 1))
+        return take(mb, name, mat)
     gone = np.where(t > 1 - eaten, .45, 1)
-    tube(mb, axis(t), np.maximum(body(t) * core_w * gone, .012), sides, np.array(color) * (.45 if not eaten else np.linspace(.5, 1.0, rings)[:, None]), ends=(start > 0, False))
+    tube(mb, axis(t), np.maximum(body(t) * core_w * gone, .012), 6, np.array(color) * (.45 if not eaten else np.linspace(.5, 1.0, 6)[:, None]), ends=(start > 0, False))
     golden = np.pi * (3 - np.sqrt(5))
     for i in range(scales):
         u = start + (1 - start) * (i + .5) / scales * .97
@@ -217,13 +223,13 @@ def _cone(name, mat, seed, width, scales, opening, color, tip, shape=.9, size=1.
         f = [(0, 1, 4), (1, 2, 4), (2, 3, 4), (3, 0, 4)]
         if np.cross(v[1] - v[0], v[4] - v[0]) @ ridge < 0:
             f = [q[::-1] for q in f]
-        if opening > .35 and not far:
+        if opening > .35:
             f += [(0, 3, 2), (0, 2, 1)] if f[0] == (0, 1, 4) else [(0, 2, 3), (0, 1, 2)]           # spód otwartej łuski
         shade = rng.uniform(.8, 1.2)
         col = np.array([np.array(color) * .35, np.array(color) * .9, np.array(tip), np.array(color) * .9, np.array(color) * 1.1]) * shade
         col = col * (.25 + .85 * np.clip(v[:, 2:] / (1.5 * lift), 0, 1))       # od spodu ciemno: cień styku z ziemią
         mb.add(v, f, [(v[k, 0] * .6, a + k * .03) for q in f for k in q], col)
-    if start == 0 and not far:
+    if start == 0:
         tube(mb, [axis(0.0) + [-.07, .015, .01], axis(0.03)], [.016, .022], 4, GREY)
     return take(mb, name, mat, smooth=False)
 

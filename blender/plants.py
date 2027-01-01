@@ -527,7 +527,7 @@ def scatter(f, trees, free):
     x, y, s, h, turn = col("x_cm"), col("y_cm"), col("scale"), col("height_scale"), np.radians(col("rotation_deg"))
     h = h * np.array([NAMES[r["model"]][1] for r in rows])
     low = np.array([n.startswith(LOW) for n in name])
-    trunks = np.array([(a, b, .22 * k + .12) for _, a, b, k in trees])
+    trunks = np.array([(a, b, .22 * k + .16) for _, a, b, k in trees])
     stone = f["stone"].astype(float)
 
     def good(x, y, low):

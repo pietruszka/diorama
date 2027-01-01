@@ -14,7 +14,8 @@ const REACH = 110;      // zasięg w długościach przedmiotu (szyszka 17 cm: 20
 const PLANTS = 0.75;    // kępa jest szersza od patyka, więc wystarczy bliżej (paproć 1 m: ponad 80 m, trawa 30 cm: 30 m)
 const STONES = 2.4;     // kamyki są małe, ale jasne i z 3 m było widać, jak się pojawiają; mają mało trójkątów, więc sięgają dalej
 const SHRINK = 0.15;    // na ostatnich 15% zasięgu maleje, żeby nie znikał nagle
-const SIMPLE = 0.2;     // od tej części zasięgu uproszczona siatka (borówka: ok. 12 m, szyszka: 4 m)
+const SIMPLE = 0.2;     // od tej części zasięgu uproszczona siatka (borówka: ok. 12 m), ale nie bliżej niż:
+const CLOSEST = 7;      // metrów (małe kępki mchu, siewki i szyszki)
 const STEP = 1;         // co ile metrów marszu przeliczamy listę
 const PER_FRAME = 4;    // tyle modeli na klatkę: wszystkie naraz wydłużały co którąś klatkę o 3 ms
 const JUMP = 5;         // po takim skoku (start, teleport) przeliczamy wszystko od razu
@@ -54,10 +55,11 @@ export class Debris {
         const d = Math.hypot(centres[i * 3] - eye.x, centres[i * 3 + 1] - eye.y, centres[i * 3 + 2] - eye.z) / reach[i];
         if (d >= 1) continue;
         const size = Math.min(1, (1 - d) / SHRINK);
-        const { to, tint, n } = simple && d > SIMPLE ? simple : near;
+        const use = simple && d > SIMPLE && d * reach[i] > CLOSEST ? simple : near;
+        const { to, tint, n } = use;
         for (let k = 0; k < 16; k++) to[n * 16 + k] = matrices[i * 16 + k] * (k < 12 ? size : 1);
         for (let k = 0; k < 3; k++) tint[n * 3 + k] = colours[i * 3 + k];
-        (simple && d > SIMPLE ? simple : near).n++;
+        use.n++;
       }
       finish(mesh, near.n);
       if (simple) finish(far!, simple.n);

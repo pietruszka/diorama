@@ -67,7 +67,7 @@ replace it with a script run unless asked. The script writes to `build/` (git-ig
   moss to the `formy` mask. Call it after `debris.scatter`, which reads the moss. Drawn by `web/src/debris.ts` like the debris, and not baked either.
   A new model name must match `PLANT` in `debris.ts`, `NO_SHADOW` in `world.ts` and `PARTS` in `perf.ts`.
 - Distant versions: every plant and cone also has a simple mesh `<name>_daleko` (`common.FAR`, one copy parked at z = -20); `debris.ts` swaps it in from
-  20% of the item's range. The glTF loader makes separate material copies for single and instanced meshes, so patch materials by uuid, not by name.
+  20% of the item's range, never closer than 7 m. The glTF loader makes separate material copies for single and instanced meshes, so patch materials by uuid, not by name.
 - `main.ts` creates the WebGL context itself with `alpha: false`; with three.js's own context the page background shines through smoothed leaf edges.
 - Ground scans: `npm run pack-ground` packs the CC0 photos in `wejscie/tekstury/` into `web/public/model/ziemia/` (`-512` = phone);
   `patchGround` in `rock.ts` blends sand, mud, litter, gravel and bare rock by height. Blender's vertex colours still set the tint; its `sciolka`
