@@ -43,7 +43,7 @@ resize();
 async function main(): Promise<void> {
   const ui = new Ui(isTouchDevice);
   const sky = new Sky(scene, renderer, lowPower, params.get('nastroj') === 'dawne');
-  const { collision, puddles, debris, drips, trees, water } = await loadWorld(scene, lowPower, (r) => ui.progress(r)).catch((error: unknown) => {
+  const { collision, puddles, debris, drips, water } = await loadWorld(scene, lowPower, (r) => ui.progress(r)).catch((error: unknown) => {
     ui.fail('Nie udało się wczytać modelu. Odśwież stronę.');
     throw error;
   });
@@ -51,7 +51,7 @@ async function main(): Promise<void> {
   // ?lustro=nie wyłącza odbicia skał, do porównania obrazu i płynności
   const mirror = lowPower || params.get('lustro') === 'nie' ? null : new WaterMirror(renderer, scene, puddles, collision);
   // ?zycie=nie wyłącza owady, krople i opadające igły, do porównania płynności
-  const life = params.get('zycie') === 'nie' ? null : new Life(scene, renderer, { collision, puddles, drips, trees, water }, lowPower);
+  const life = params.get('zycie') === 'nie' ? null : new Life(scene, renderer, { collision, puddles, drips, water }, lowPower);
   const input = new Input(player, canvas);
   const markers = new Markers(scene, VIEWPOINTS);
   const triggers = new TriggerSystem(

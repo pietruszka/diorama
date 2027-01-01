@@ -86,7 +86,7 @@ def _lay(name, me, places, rng, sink, tilt, reach=.12):
     bend = [np.abs(terrain.mesh_z(p[:, 0] + a, p[:, 1] + b) + terrain.mesh_z(p[:, 0] - a, p[:, 1] - b) - 2 * z) for a, b in ((e, 0), (0, e))]
     odd = (np.max(bend, axis=0) > .35 * e) | (np.hypot(sx, sy) > .75)
     for i, q in enumerate(places):
-        if odd[i] and reach > .12:
+        if odd[i] and tilt < .1:                                # dotyczy patyków; kamyki i szyszki mogą leżeć krzywo
             continue
         s = q[2]
         up = Vector((-sx[i] + rng.normal(0, tilt), -sy[i] + rng.normal(0, tilt), 1)).normalized()

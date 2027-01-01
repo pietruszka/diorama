@@ -15,10 +15,9 @@ import { addRing, RINGS } from './rings.ts';
 
 /** Z blender/drips.py: gdzie spada, wysokość celu i okapu, czy pod spodem jest woda. */
 export type Drip = { x: number; z: number; y: number; top: number; water: boolean };
-export type Tree = { x: number; z: number; leafy: boolean };
 /** Maska wody: 120 x 90 m, 128 = brzeg, więcej = głębiej. */
 export type WaterMap = { width: number; height: number; level: Uint8Array };
-type Surroundings = { collision: CollisionWorld; puddles: Puddle[]; drips: Drip[]; trees: Tree[]; water: WaterMap };
+type Surroundings = { collision: CollisionWorld; puddles: Puddle[]; drips: Drip[]; water: WaterMap };
 
 const between = (a: number, b: number): number => a + (b - a) * Math.random();
 const UP = new Vector3(0, 1, 0);
@@ -179,8 +178,8 @@ class Striders {
         if (this.wet(sx, sz)) this.list.push({ x: sx, z: sz, y, heading, aim: heading, speed: 0, wait: between(0, 2), size: between(1.2, 1.9) });
       }
     }
-    // stały ciemny brąz: cienkie nogi oświetlane jak reszta sceny łapały odbicie nieba i znikały na wodzie
-    const material = new MeshBasicMaterial({ color: new Color(0.016, 0.011, 0.007), side: DoubleSide });
+    // stałe barwy bez światła: nogi jaśniejsze od ciemnej wody, ale ciemniejsze od odbicia nieba, a na grzbiecie jasny błysk
+    const material = new MeshBasicMaterial({ vertexColors: true, side: DoubleSide });
     this.mesh = swarmMesh(scene, striderGeometry(), material, 48);
   }
 
@@ -253,7 +252,11 @@ function striderGeometry(): BufferGeometry {
       rod(k, [foot[0] * side, foot[1], foot[2]], r * 0.7);
     }
   }
-  return triangles(t);
+  const geometry = triangles(t);
+  const body = ring.length * 6; // pierwsze trójkąty to tułów
+  const colours = t.flatMap((p, i) => (i >= body ? [0.072, 0.053, 0.033] : p[1] > h + 0.002 ? [0.30, 0.25, 0.18] : [0.065, 0.047, 0.03]));
+  geometry.setAttribute('color', new BufferAttribute(new Float32Array(colours), 3));
+  return geometry;
 }
 
 // --- Muszki -------------------------------------------------------------------------------
@@ -289,7 +292,7 @@ class Midges {
     geometry.setAttribute('seed', new BufferAttribute(seed, 4));
     geometry.setAttribute('slot', new BufferAttribute(slot, 1));
     this.uniforms = UniformsUtils.merge([UniformsLib.fog, {
-      uTime: { value: 0 }, uHeight: { value: 1 }, uPale: { value: skyColors().horizon.multiplyScalar(0.3) },
+      uTime: { value: 0 }, uHeight: { value: 1 }, uPale: { value: skyColors().horizon.multiplyScalar(0.42) },
       uSwarm: { value: Array.from({ length: SWARMS }, () => new Vector3()) },
       uState: { value: Array.from({ length: SWARMS }, () => new Vector2()) }, // spłoszenie, widoczność
     }]);
@@ -346,7 +349,7 @@ const MIDGE_VERTEX = /* glsl */ `
     float size = 0.0072 * (0.7 + 0.6 * seed.y) * projectionMatrix[1][1] * uHeight * 0.5 / max(-mvPosition.z, 0.1);
     gl_PointSize = clamp(size * 1.5, 2.5, 18.0);
     // skrzydełka łapią światło: na tle ciemnej skały widać jasne iskierki, na tle nieba ciemne kropki
-    vPale = smoothstep(0.75, 1.25, sin(uTime * (2.0 + 3.0 * seed.z) + a.w) * 0.5 + seed.z);
+    vPale = smoothstep(0.55, 1.05, sin(uTime * (2.0 + 3.0 * seed.z) + a.w) * 0.5 + seed.z);
     float turn = a.x + sin(uTime * 2.3 + a.y) * 1.4;
     vTurn = vec2(cos(turn), sin(turn));
     vAlpha = uState[i].y * min(1.0, 0.25 + 0.75 * size / 2.0);    // daleka muszka jest mniejsza niż piksel, więc blednie
@@ -444,10 +447,9 @@ class Falling {
   }
 
   private drop(eye: Vector3, ahead: Vector3): void {
-    // wiatr roznosi je daleko, więc spadają też do przejść bez drzew; rodzaj wybiera najbliższe drzewo
-    const nearby = this.around.trees.map((t) => ({ t, d: Math.hypot(t.x - eye.x, t.z - eye.z) * between(0.5, 1.5) }));
-    const tree = nearby.reduce((a, b) => (b.d < a.d ? b : a)).t;
-    const f = this.kinds.find((k) => k.leafy === tree.leafy)!.flakes.find((o) => o.state === 'free');
+    // wiatr roznosi je daleko, więc spadają też do przejść bez drzew. Liści jest więcej, bo cienkie igły łatwo przeoczyć
+    const leafy = Math.random() < 0.6;
+    const f = this.kinds.find((k) => k.leafy === leafy)!.flakes.find((o) => o.state === 'free');
     if (!f) return;
     const heading = Math.atan2(ahead.z, ahead.x) + between(-0.6, 0.6) * (Math.random() < 0.75 ? 1 : 5), out = between(1.5, 7);
     const x = eye.x + Math.cos(heading) * out, z = eye.z + Math.sin(heading) * out;
@@ -456,7 +458,7 @@ class Falling {
     if (floor === null || floor > eye.y - 0.5) return; // wierzch skały albo ściana
     f.p.set(x, top, z);
     f.floor = floor + 0.012;
-    f.speed = tree.leafy ? between(0.55, 0.85) : between(0.9, 1.3);
+    f.speed = leafy ? between(0.55, 0.85) : between(0.9, 1.3);
     f.phase = between(0, 6);
     f.spin.set(between(-1, 1), between(-0.4, 0.4), between(-1, 1)).normalize();
     f.water = false;
@@ -486,7 +488,7 @@ function nearest(puddles: Puddle[], p: Vector3): Puddle | null {
 
 /** Para igieł sosny złączona u nasady, 7 cm. */
 function needleGeometry(): BufferGeometry {
-  const w = 0.0016, t: number[][] = [];
+  const w = 0.0026, t: number[][] = [];
   for (const s of [-1, 1]) {
     const tip = [0.035, 0.002, 0.007 * s];
     t.push([-0.035, 0, -w], [-0.035, 0, w], tip, [-0.035, w, 0], [-0.035, -w, 0], tip);
