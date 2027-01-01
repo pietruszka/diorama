@@ -40,7 +40,7 @@ def tube(mb, points, radii, sides, color, uv_len=.25, ends=(False, False)):
     d /= np.linalg.norm(d, axis=1, keepdims=True)
     side = np.cross(d, [.13, .09, 1.0])
     side /= np.linalg.norm(side, axis=1, keepdims=True)
-    up = np.cross(side, d)
+    up = np.cross(d, side)                                    # ta kolejność, bo inaczej ściany patrzą do środka i widać gałąź na wylot
     a = np.arange(sides) * 2 * np.pi / sides
     v = (p[:, None] + np.asarray(radii)[:, None, None] * (np.cos(a)[None, :, None] * side[:, None] + np.sin(a)[None, :, None] * up[:, None])).reshape(-1, 3)
     s = np.r_[0, np.cumsum(np.linalg.norm(np.diff(p, axis=0), axis=1))] / uv_len

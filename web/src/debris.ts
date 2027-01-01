@@ -1,14 +1,16 @@
 /**
- * Drobiazgi na gruncie (patyki, szyszki, kamyki): własny odcień każdej sztuki i rysowanie tylko tych, które widać.
+ * Drobiazgi na gruncie (patyki, szyszki, kamyki) i runo: własny odcień każdej sztuki i rysowanie tylko tych, które widać.
  *
  * Model w Blenderze jest wspólny dla wielu sztuk. Odcień wynika z położenia, więc po odświeżeniu strony jest taki sam.
  * Szyszka oddalona o 20 m ma na ekranie kilka pikseli, a kosztuje tyle samo co bliska, dlatego dalekich nie rysujemy.
  */
 import { Color, type InstancedMesh, Matrix4, Vector3 } from 'three';
 
-const DEBRIS = /^(patyk|szyszka|kamyk|odlamek)/;
+const PLANT = /^(paproc|trawa|borowka|szczawik|konwalijka|mech|siewka|grzyb)/;
+const DEBRIS = new RegExp(`^(patyk|szyszka|kamyk|odlamek)|${PLANT.source}`);
 const WOOD = /^(patyk|szyszka)/;
 const REACH = 110;      // zasięg w długościach przedmiotu (szyszka 17 cm: 20 m, patyk 0,8 m: prawie cała plansza)
+const PLANTS = 0.75;    // kępa jest szersza od patyka, więc wystarczy bliżej (paproć 1 m: ponad 80 m, trawa 30 cm: 30 m)
 const STONES = 2.4;     // kamyki są małe, ale jasne i z 3 m było widać, jak się pojawiają; mają mało trójkątów, więc sięgają dalej
 const SHRINK = 0.15;    // na ostatnich 15% zasięgu maleje, żeby nie znikał nagle
 const STEP = 1;         // co ile metrów marszu przeliczamy listę
@@ -59,7 +61,7 @@ export class Debris {
 
 function prepare(mesh: InstancedMesh): Group {
   const n = mesh.count;
-  const wood = WOOD.test(nameOf(mesh));
+  const wood = WOOD.test(nameOf(mesh)), plant = PLANT.test(nameOf(mesh));
   const matrices = Float32Array.from(mesh.instanceMatrix.array);
   const centres = new Float32Array(n * 3);
   const reach = new Float32Array(n);
@@ -69,7 +71,7 @@ function prepare(mesh: InstancedMesh): Group {
     mesh.getMatrixAt(i, m);
     m.premultiply(mesh.matrixWorld);
     p.setFromMatrixPosition(m).toArray(centres, i * 3);
-    reach[i] = REACH * (wood ? 1 : STONES) * 2 * mesh.geometry.boundingSphere!.radius * m.getMaxScaleOnAxis();
+    reach[i] = REACH * (wood ? 1 : plant ? PLANTS : STONES) * 2 * mesh.geometry.boundingSphere!.radius * m.getMaxScaleOnAxis();
     const [a, b, c] = [random(p.x, p.z), random(p.z, p.x + 7), random(p.x + 3, p.z + 11)];
     // jasność mocno, barwa lekko; co ósmy kawałek drewna leży tu od dawna: zzieleniał albo zszarzał
     const light = wood ? 0.65 + 0.7 * a : 0.75 + 0.5 * a;
@@ -77,6 +79,8 @@ function prepare(mesh: InstancedMesh): Group {
     colour.setRGB(light * (1 + warm), light, light * (1 - warm));
     if (wood && c < 0.07) colour.setRGB(light * 0.72, light * 0.95, light * 0.6);
     else if (wood && c < 0.14) colour.setRGB(light * 0.95, light, light * 1.05);
+    // sąsiednie rośliny różnią się trochę: jedna żółtsza, druga ciemniejsza
+    if (plant) colour.setRGB((0.8 + 0.4 * a) * (1 + 0.35 * (b - 0.35)), 0.8 + 0.4 * a, (0.8 + 0.4 * a) * (1 - 0.4 * c));
     mesh.setColorAt(i, colour);
   }
   return { mesh, matrices, colours: Float32Array.from(mesh.instanceColor!.array), centres, reach, last: new Vector3(Infinity, 0, 0) };

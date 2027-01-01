@@ -173,36 +173,3 @@ def _leaves(name, n, count, colors, seed, length, width, spread, stem=False):
 
 def leaves():
     return _leaves("liscie", 512, 95, [(0.36, 0.47, 0.14), (0.60, 0.68, 0.25)], 41, 0.075, 0.036, 0.42)
-
-
-def fern():
-    """Liść paproci: oś i pary listków zwężające się ku końcowi (rośnie w górę obrazka)."""
-    n = 256
-    Y, X = np.mgrid[0:n, 0:n] / n
-    rgb = np.ones((n, n, 3)) * (0.33, 0.46, 0.15)
-    alpha = np.zeros((n, n))
-    t = 1 - Y                                   # 0 przy ziemi, 1 na czubku
-    half = 0.46 * np.sin(np.clip(t * 1.02, 0, 1) ** 0.6 * np.pi) ** 0.8
-    d = np.abs(X - 0.5)
-    phase = ((t - d * 0.45) * 17) % 1
-    m = (d < half) & (np.abs(phase - 0.5) < 0.40 * (1 - 0.6 * d / np.maximum(half, 1e-3)))
-    m |= (d < 0.012) & (t < 0.97)
-    alpha[m] = 1
-    rgb *= (0.72 + 0.5 * t + 0.25 * (np.abs(phase - 0.5) < 0.1))[..., None]
-    return save_image("paproc", rgb, alpha)
-
-
-def grass():
-    """Kępka trawy: kilkadziesiąt wygiętych źdźbeł."""
-    n = 256
-    rng = np.random.default_rng(5)
-    Y, X = np.mgrid[0:n, 0:n] / n
-    t = 1 - Y
-    rgb = np.ones((n, n, 3)) * (0.42, 0.48, 0.19)
-    alpha = np.zeros((n, n))
-    for _ in range(46):
-        x0, bend, top = rng.uniform(.25, .75), rng.normal(0, .28), rng.uniform(.45, .98)
-        m = (np.abs(X - x0 - bend * t * t) < 0.013 * (1 - t / top)) & (t < top)
-        rgb[m] = np.array([0.45, 0.52, 0.19]) * rng.uniform(.65, 1.25) * (0.6 + 0.5 * t[m])[:, None]
-        alpha[m] = 1
-    return save_image("trawa", rgb, alpha)
