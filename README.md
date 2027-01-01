@@ -19,8 +19,8 @@ nie jest potrzebny do samego spaceru. Po dopisaniu `?debug` do adresu widać lic
 | Polecenie | Co robi |
 |---|---|
 | `blender/build.sh` | buduje całą scenę od zera, wypala światło i renderuje podglądy do `wynik/`; `DIORAMA_WYNIK=build/proba blender/build.sh` robi to samo na próbę w osobnym folderze, a `DIORAMA_WYPALANIE=1x12` (partie x próbki) szybko wypala światło zgrubne |
-| `npm run optimize-model` | kompresuje `wynik/diorama.glb` (57 MB) do `web/public/model/` (5,5 MB razem z obrazkiem `dno.webp`) |
-| `npm run pack-ground` | pakuje skany gruntu z `wejscie/tekstury/` do `web/public/model/ziemia/` (1,4 MB, a dla telefonu 0,3 MB) |
+| `npm run optimize-model` | kompresuje `wynik/diorama.glb` (58 MB) do `web/public/model/` (6,4 MB razem z obrazkiem `dno.webp`) |
+| `npm run pack-ground` | pakuje skany gruntu z `wejscie/tekstury/` do `web/public/model/ziemia/` (1,9 MB, a dla telefonu 0,5 MB) |
 | `npm run check-walk` | sprawdza bez przeglądarki, że do każdego punktu da się dojść |
 | `npm run build`, `npm run preview` | wersja produkcyjna i jej podgląd pod `localhost:4173` |
 | `npm run compare-light -- teraz` | zdjęcia światła z siedmiu stałych miejsc do `wynik/swiatlo/` |
@@ -49,10 +49,11 @@ blender/
   common.py             szum, próbkowanie, budowa siatek, materiały
   textures.py           wypala tekstury do PNG
   terrain.py            grunt z mapy wysokości: siatka rzadka i gęsta
-  floor.py              dno przejść: spłaszczenia, zagłębienia z wodą, błoto, półki skalne
+  floor.py              dno przejść: spłaszczenia, woda, błoto, półki, rynienki, koleiny, ślady butów, kępy żwiru i mchu
   rocks.py              bryły skał
   boardwalk.py          kładka, platformy, schody, barierki
   trees.py              drzewa, paprocie, trawa, kamienie
+  debris.py             luźne drobiazgi: kamyki, odłamki, patyki, szyszki, korzenie
   bake.py               wypala światło nieba i odbite do wierzchołków skał i gruntu
   scene.py              składa wszystko, eksportuje .blend i .glb
   render.py             rendery i porównanie ze zdjęciem
@@ -82,6 +83,7 @@ Wszystkie zamiany są w jednym miejscu (`to_blender` w `config.py`, `at` w `view
 - **Dno przejść** (`floor.py`) ma płaskie odcinki z krótkimi progami, wydeptany środek, piasek usypany
   u stóp ścian i niskie półki skalne. Wody nie rozkładamy ręcznie: program zalewa zagłębienia
   i zostawia ją tam, skąd nie ma odpływu. Głębokość wody i błoto trafiają do obrazka `dno`, który czyta shader.
+  Siatka co 15 cm jest za rzadka na koleiny i ślady butów, więc te kształty są w obrazkach `formy` i `slady`.
 - **Skały** to osobne bryły. Obrys pochodzi ze zdjęcia, a wysokość z mapy. Bryła składa się
   z pierścieni ułożonych jeden nad drugim, każdy cofnięty o inną odległość. Tak powstaje przekrój
   z Błędnych Skał: szeroka stopa, wąska szyja, ciało w bruzdach i czapa wystająca nad korytarz.
@@ -145,8 +147,8 @@ Shader to mały program, który karta graficzna uruchamia dla każdego piksela. 
 
   ![Dno przed i po](wynik/swiatlo/porownanie-dno.jpg)
 
-- **Grunt** składa się z trzech skanów prawdziwej ziemi: piasek na ścieżkach i w przejściach, błoto przy wodzie,
-  ściółka w lesie. Na granicy wygrywa skan, który w danym punkcie jest wyższy, więc ziarna piasku wystają z błota.
+- **Grunt** składa się z czterech skanów prawdziwej ziemi: piasek na ścieżkach i w przejściach, błoto przy wodzie,
+  ściółka w lesie, a żwir pod okapami i w rynienkach. Dochodzi goła skała i mech. Na granicy wygrywa skan, który w danym punkcie jest wyższy, więc ziarna piasku wystają z błota.
   Mokry piasek jest ciemny i matowy, a błoto lśni. Skany są z Poly Haven na licencji CC0 (`wejscie/tekstury/ZRODLA.md`).
 
   ![Grunt przed i po](wynik/swiatlo/porownanie-grunt.jpg)
@@ -156,6 +158,12 @@ Shader to mały program, który karta graficzna uruchamia dla każdego piksela. 
   i `lumps()` w `rock.ts`. Telefon ma ciemne szczeliny i matowe błoto, ale bez głębi.
 
   ![Chropowatość przed i po](wynik/swiatlo/porownanie-chropowatosc.jpg)
+
+  **Ślady butów** to nie rysunek na obrazku, tylko wzór podeszwy liczony w shaderze (`footprint`). Obrazek `slady` mówi
+  każdej komórce, gdzie jest środek najbliższego śladu i w którą stronę patrzy, więc odcisk jest ostry także z bliska.
+  Koleiny i rynienki są w obrazku `formy` (`findPrint` i `forms` w `rock.ts`). Kamyki, patyki i korzenie to prawdziwe bryły.
+
+  ![Formy i drobiazgi przed i po](wynik/swiatlo/porownanie-formy.jpg)
 
 - **Lustro** (`reflections.ts`): scenę rysujemy drugi raz, z kamery odbitej pod taflą. Kosztuje to drugie tyle
   trójkątów, ale tylko wtedy, gdy w kadrze jest woda. Po dopisaniu `?debug` widać ten koszt obok liczby FPS,

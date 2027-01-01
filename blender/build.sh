@@ -1,5 +1,5 @@
 #!/bin/sh
-# Odtwarza całą scenę: model, wypalone światło, plik .blend i rendery kontrolne (ok. 10 minut).
+# Odtwarza całą scenę: model, wypalone światło, plik .blend i rendery kontrolne (w kontenerze bez karty graficznej nawet 50 minut).
 # Próba bez ruszania gotowych plików: DIORAMA_WYNIK=build/proba blender/build.sh
 set -e
 cd "$(dirname "$0")/.."

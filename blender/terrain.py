@@ -92,6 +92,21 @@ def lattice(dense):
     return x.ravel()[used], y.ravel()[used], z.ravel()[used], q.reshape(-1, 4)
 
 
+DENSE = None                      # które oczka są gęste; ustawia build()
+
+
+def mesh_z(x, y):
+    """Wysokość na gotowej siatce. W lesie oczka są duże, więc ground_z() mija się z nią o kilka centymetrów."""
+    def corner(step):
+        i, j = np.floor(x / step), np.floor(y / step)
+        u, v = x / step - i, y / step - j
+        g = lambda a, b: ground_z(np.clip((i + a) * step, 0, cfg.W), np.clip((j + b) * step, 0, cfg.H))   # noqa: E731
+        return (g(0, 0) * (1 - u) + g(1, 0) * u) * (1 - v) + (g(0, 1) * (1 - u) + g(1, 1) * u) * v
+    row = np.clip((y / COARSE).astype(int), 0, DENSE.shape[0] - 1)
+    col = np.clip((x / COARSE).astype(int), 0, DENSE.shape[1] - 1)
+    return np.where(DENSE[row, col], corner(COARSE / FINE), corner(COARSE))
+
+
 def dense_cells(needed, cell):
     """Które oczka 0,75 m dotykają miejsc, gdzie potrzebny jest drobny relief."""
     ny, nx = round(cfg.H / COARSE), round(cfg.W / COARSE)
@@ -113,6 +128,8 @@ def collision():
 
 def build(material, rock_distance, dense):
     """Siatka gruntu: w lesie co 0,75 m, w przejściach co 15 cm. rock_distance(x, y) służy do barwienia."""
+    global DENSE
+    DENSE = dense
     x, y, z, faces = lattice(dense)
     bx, by = cfg.to_blender(x, y)
 

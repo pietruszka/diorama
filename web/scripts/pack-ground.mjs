@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 import sharp from 'sharp';
 
 /** nazwa u nas -> nazwa w Poly Haven. Rozmiary kafli w metrach są w web/src/rock.ts. */
-const SETS = { piasek: 'forrest_sand_01', bloto: 'mud_forest', sciolka: 'forrest_ground_03' };
+const SETS = { piasek: 'forrest_sand_01', bloto: 'mud_forest', sciolka: 'forrest_ground_03', zwir: 'rocky_trail' };
 const MEAN = [0.226, 0.209, 0.179]; // średnia ściółki z blender/textures.py, liniowo
 const PATCHES = 0.8;                // jaką część dużych plam usuwamy
 const GAPS = 0.65;                  // jak ciemne są szczeliny między ziarnami

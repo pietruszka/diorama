@@ -229,23 +229,29 @@ const MIRROR_LOOKUP = /* glsl */ `
   #include <lights_fragment_end>`;
 
 /** Skany gruntu z scripts/pack-ground.mjs: [barwa, kształt]. */
-export const GROUND_SETS = ['piasek', 'bloto', 'sciolka'] as const;
+export const GROUND_SETS = ['piasek', 'bloto', 'sciolka', 'zwir'] as const;
 export type GroundMaps = Record<(typeof GROUND_SETS)[number], [Texture, Texture]>;
 
 /**
- * Grunt z trzech skanów: piasek na ścieżkach i w przejściach, błoto przy wodzie, ściółka w lesie.
+ * Grunt z czterech skanów: piasek na ścieżkach i w przejściach, błoto przy wodzie, ściółka w lesie, żwir pod
+ * okapami i w rynienkach. Do tego goła skała (ta sama co na ścianach), mech oraz koleiny i ślady butów.
  * Na granicy wygrywa ten, który w danym punkcie jest wyższy, więc ziarna piasku wystają z błota,
  * zamiast się z nim rozmywać. Ta sama wysokość decyduje, które zagłębienia zalewa woda.
  */
 const GROUND_HEAD = /* glsl */ `
-  uniform sampler2D uNoise, uFloor, uSandColor, uSandShape, uMudColor, uMudShape, uLitterColor, uLitterShape;
+  uniform sampler2D uNoise, uFloor, uSandColor, uSandShape, uMudColor, uMudShape, uLitterColor, uLitterShape,
+    uGravelColor, uGravelShape, uRock, uRockNormal;
   float gWet, gFilm, gWater, gRough, gCavity;
   vec2 gSlope;
   vec3 gArea;                 // ile tu piasku, błota i ściółki
+  vec3 gExtra;                // żwir, goła skała, mech
+  vec4 gPrint;                // najbliższy ślad buta: środek, kąt, 1 = lewy, 2 = prawy, 0 = brak
+  float gSoft;                // jak głęboko odciska się but
   float gTurn;                // który z dwóch ułożeń skanu: 0 = prosto, 1 = obrócony
   float gLevel;               // poziom szczegółów głębi dla skanu o boku 1 m
   vec2 gDx, gDy;              // zmiana położenia między pikselami, dla wyboru poziomu szczegółów
   const vec3 TILE = vec3(2.0, 2.3, 2.0);                 // rozmiar skanów w metrach
+  const float GRAVEL_TILE = 1.6, ROCK_TILE = 3.0;
   const float RELIEF = 0.070;                            // metry między najniższym a najwyższym punktem skanu
   const mat2 TURN = mat2(0.788, 0.616, -0.616, 0.788);   // drugie ułożenie, żeby nie było widać powtarzania
 
@@ -276,6 +282,40 @@ const GROUND_HEAD = /* glsl */ `
    * Wysokość dla głębi: bez szczegółów poniżej ok. 3 cm. Pojedyncze źdźbło byłoby pionową ścianką,
    * po której skan rozciąga się w smugi i "zęby grzebienia"; drobne ziarno robi nachylenie i barwa.
    */
+  /**
+   * Maska z blender/floor.py ma trzy części jedna pod drugą: 0 = woda i błoto, 1 = formy, 2 = ślady butów.
+   * p to położenie w świecie. Trzecią część czyta się tylko przez texelFetch, bo zawiera liczby, a nie obraz.
+   */
+  vec4 mask(vec2 p, float part) {
+    vec2 uv = clamp(p / vec2(120.0, 90.0) + 0.5, 0.0006, 0.9994);
+    return textureLod(uFloor, vec2(uv.x, (uv.y + part) / 3.0), 0.0);
+  }
+  vec4 findPrint(vec2 p) {
+    ivec2 cell = ivec2(floor((p + vec2(60.0, 45.0)) * 10.0));
+    if (cell.x < 0 || cell.y < 0 || cell.x > 1199 || cell.y > 899) return vec4(0.0);
+    vec3 v = floor(texelFetch(uFloor, cell + ivec2(0, 1800), 0).rgb * 255.0 + 0.5);
+    if (v.b < 64.0) return vec4(0.0);
+    vec2 middle = (vec2(cell * 10 + 5) + v.rg - 128.0) / 100.0 - vec2(60.0, 45.0);
+    return vec4(middle, mod(v.b, 64.0) / 64.0 * 6.2831853, floor(v.b / 64.0));
+  }
+  /** Odcisk podeszwy w metrach: wgłębienie z bieżnikiem i wyciśnięty brzeg. */
+  float footprint(vec2 p) {
+    if (gPrint.w < 0.5) return 0.0;
+    vec2 d = p - gPrint.xy;
+    float c = cos(gPrint.z), s = sin(gPrint.z);
+    d = vec2(d.x * c + d.y * s, d.y * c - d.x * s);             // x do palców, y w bok
+    if (gPrint.w > 1.5) d.y = -d.y;                             // prawy but to lustro lewego
+    float front = length((d - vec2(0.055, -0.004)) / vec2(0.092, 0.049)) - 1.0;
+    float heel = length((d - vec2(-0.092, 0.006)) / vec2(0.052, 0.034)) - 1.0;
+    float arch = length((d - vec2(-0.02, 0.008)) / vec2(0.075, 0.028)) - 1.0;
+    float edge = min(min(front, heel), arch) * 0.045;           // metry od brzegu podeszwy, ujemne w środku
+    float inside = smoothstep(0.004, -0.007, edge);
+    float tread = smoothstep(0.35, 0.65, abs(fract(d.x / 0.026 + 0.35 * abs(d.y) / 0.026) - 0.5) * 2.0);
+    return gSoft * (-inside * (0.024 - 0.004 * tread + 0.05 * max(d.x, 0.0)) + 0.008 * exp(-pow((edge - 0.014) / 0.011, 2.0)));
+  }
+  vec2 gRagged;               // poszarpany brzeg: maska ma oczka co 10 cm, więc przesuwamy odczyt drobnym szumem
+  /** Wszystko, co jest większe od ziarna: grudy, koleiny, rynienki i ślady. Jednostka: RELIEF. */
+  float forms(vec2 p) { return lumps(p) + (mask(p + gRagged, 1.0).r - 0.5) * 0.16 / RELIEF + footprint(p) / RELIEF; }
   float scanHeight(sampler2D shape, vec2 p, float size) {
     float level = gLevel - log2(size);
     if (gTurn < 0.01 || gTurn > 0.99) return textureLod(shape, place(p, size, gTurn > 0.5), level).b;
@@ -283,11 +323,13 @@ const GROUND_HEAD = /* glsl */ `
   }
   /** Wysokość gruntu w punkcie p, od ok. 0 do 1. */
   float relief(vec2 p) {
-    float h = lumps(p);
+    float h = forms(p);
     if (gArea.x > 0.03) h += gArea.x * scanHeight(uSandShape, p, TILE.x);
     if (gArea.y > 0.03) h += gArea.y * scanHeight(uMudShape, p, TILE.y);
     if (gArea.z > 0.03) h += gArea.z * scanHeight(uLitterShape, p, TILE.z);
-    return h;
+    if (gExtra.x > 0.03) h += gExtra.x * (scanHeight(uGravelShape, p, GRAVEL_TILE) + 0.05);
+    if (gExtra.y > 0.03) h += gExtra.y * (textureLod(uRockNormal, p / ROCK_TILE, gLevel - 0.6).b * 0.7 + 0.35);
+    return h + gExtra.z * 0.25;
   }
   /**
    * Głębia (parallax occlusion): idziemy wzdłuż promienia wzroku w dół, aż trafi w grudkę. Dzięki temu
@@ -308,7 +350,7 @@ const GROUND_HEAD = /* glsl */ `
     return q - slide * step_ * clamp(above / min(above - before, -1e-4), 0.0, 1.0);
   }`;
 
-export function patchGround(material: MeshStandardMaterial, floor: Texture, maps: GroundMaps, lowPower: boolean): void {
+export function patchGround(material: MeshStandardMaterial, floor: Texture, maps: GroundMaps, rock: Texture, rockNormal: Texture, lowPower: boolean): void {
   const mirror = !lowPower;
   material.map = material.normalMap = null; // zastępują je skany
   material.customProgramCacheKey = () => `grunt|${lowPower}`;
@@ -316,24 +358,37 @@ export function patchGround(material: MeshStandardMaterial, floor: Texture, maps
     uSandColor: { value: maps.piasek[0] }, uSandShape: { value: maps.piasek[1] },
     uMudColor: { value: maps.bloto[0] }, uMudShape: { value: maps.bloto[1] },
     uLitterColor: { value: maps.sciolka[0] }, uLitterShape: { value: maps.sciolka[1] },
+    uGravelColor: { value: maps.zwir[0] }, uGravelShape: { value: maps.zwir[1] },
+    uRock: { value: rock }, uRockNormal: { value: rockNormal },
   };
   material.onBeforeCompile = (shader: WebGLProgramParametersWithUniforms) => {
     Object.assign(shader.uniforms, GROUND_NOISE, scans, { uFloor: { value: floor } }, mirror ? MIRROR : {});
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>\n${lowPower ? '#define LEKKO\n' : MIRROR_UNIFORMS}${GROUND_HEAD}`)
       .replace('#include <color_fragment>', /* glsl */ `#include <color_fragment>
+        gDx = dFdx(vWorld.xz);
+        gDy = dFdy(vWorld.xz);
         float blot = texture2D(uNoise, mat2(0.92, 0.39, -0.39, 0.92) * vWorld.xz / 2.9).a;
         float blot2 = texture2D(uNoise, mat2(0.53, -0.85, 0.85, 0.53) * vWorld.xz / 9.3 + 0.4).a;
         float grit = texture2D(uNoise, vWorld.xz / 0.55 + 0.2).a;
         float near = 1.0 - smoothstep(0.004, 0.02, length(fwidth(vWorld.xz)));   // z daleka drobny szum tylko migocze
-        vec4 dno = texture2D(uFloor, vWorld.xz / vec2(120.0, 90.0) + 0.5);
+        vec4 dno = mask(vWorld.xz, 0.0);
         // ile czego: barwa z Blendera zna ścieżki (jasne) i las (zielonkawy), maska dna zna przejścia i błoto
         float mudShare = dno.g * smoothstep(0.38, 0.68, blot * 0.5 + grit * 0.5 + 0.25 * dno.g);
         float passage = 1.0 - smoothstep(0.35, 0.75, dno.b + (blot2 - 0.5) * 0.3);
         float sandShare = max(smoothstep(0.45, 0.75, vColor.r), passage * smoothstep(0.35, 0.6, blot2 * 0.6 + blot * 0.4));
         gArea = vec3(sandShare * (1.0 - mudShare), mudShare, (1.0 - sandShare) * (1.0 - mudShare));
-        gDx = dFdx(vWorld.xz);
-        gDy = dFdy(vWorld.xz);
+        gRagged = (texture2D(uNoise, vWorld.xz / 0.9).ba - 0.5) * 0.11;
+        vec3 form = mask(vWorld.xz + gRagged, 1.0).rgb;
+        // progi z szumem: kępy mają wyraźny, poszarpany brzeg zamiast mgiełki
+        float gravelHere = smoothstep(0.40, 0.66, form.g + (grit - 0.5) * 0.5);
+        // goła skała kończy się przy wodzie, bo wystawałaby z kałuży i psuła odbicie
+        float rockHere = smoothstep(0.66, 0.82, form.b + (blot - 0.5) * 0.25) * smoothstep(0.49, 0.40, dno.r + (grit - 0.5) * 0.06);
+        float mossHere = smoothstep(0.38, 0.16, form.b + (grit - 0.5) * 0.25);
+        gExtra = vec3(gravelHere * (1.0 - rockHere), rockHere, mossHere);
+        gArea *= (1.0 - gravelHere) * (1.0 - rockHere);
+        gPrint = findPrint(vWorld.xz);
+        gSoft = (0.65 + 0.45 * max(mudShare, dno.g)) * (1.0 - 0.75 * gravelHere) * (1.0 - rockHere) * (1.0 - 0.6 * mossHere);
         gLevel = max(log2(max(length(gDx), length(gDy)) * 1024.0), 5.0);
         vec3 toEye = cameraPosition - vWorld;
         float away = length(toEye);
@@ -350,16 +405,34 @@ export function patchGround(material: MeshStandardMaterial, floor: Texture, maps
         vec4 sand = scan(uSandColor, uSandShape, spot, TILE.x, sandSlope);
         vec4 wetMud = scan(uMudColor, uMudShape, spot, TILE.y, mudSlope);
         vec4 litter = scan(uLitterColor, uLitterShape, spot, TILE.z, litterSlope);
+        vec4 gravel = vec4(0.0), stone = vec4(0.0);
+        vec2 gravelSlope = vec2(0.0), stoneSlope = vec2(0.0);
+        if (gExtra.x > 0.004) gravel = scan(uGravelColor, uGravelShape, spot, GRAVEL_TILE, gravelSlope);
+        if (gExtra.y > 0.004) {
+          vec2 dx = gDx / ROCK_TILE, dy = gDy / ROCK_TILE;
+          vec3 shape = textureGrad(uRockNormal, spot / ROCK_TILE, dx, dy).rgb;
+          stone = vec4(textureGrad(uRock, spot / ROCK_TILE, dx, dy).rgb, shape.b);
+          stoneSlope = (shape.rg * 2.0 - 1.0) * 1.1;
+        }
         vec3 heights = vec3(sand.a, wetMud.a, litter.a);
+        vec2 heights2 = vec2(gravel.a + 0.05, stone.a * 0.7 + 0.2);
         vec3 share = gArea * 1.6 + heights * step(0.004, gArea);
-        share = max(share - max(share.x, max(share.y, share.z)) + 0.2, 0.0) * step(0.004, gArea);
-        share /= share.x + share.y + share.z;
+        vec2 share2 = gExtra.xy * 1.6 + heights2 * step(0.004, gExtra.xy);
+        float best = max(max(share.x, max(share.y, share.z)), max(share2.x, share2.y));
+        share = max(share - best + 0.2, 0.0) * step(0.004, gArea);
+        share2 = max(share2 - best + 0.2, 0.0) * step(0.004, gExtra.xy);
+        float total = share.x + share.y + share.z + share2.x + share2.y;
+        share /= total;
+        share2 /= total;
         float mud = share.y;
-        float lump = lumps(spot);
-        float height = dot(share, heights) - 0.5 + lump;
-        gSlope = share.x * sandSlope + share.y * mudSlope + share.z * litterSlope;
-        // nachylenie grud liczymy z różnicy wysokości na 2 cm
-        gSlope -= vec2(lumps(spot + vec2(0.02, 0.0)) - lump, lumps(spot + vec2(0.0, 0.02)) - lump) * RELIEF / 0.02;
+        float shape = forms(spot);
+        float height = dot(share, heights) + dot(share2, heights2) - 0.5 + shape;
+        gSlope = share.x * sandSlope + share.y * mudSlope + share.z * litterSlope + share2.x * gravelSlope + share2.y * stoneSlope;
+        // but wgniata ziarno na płasko, więc w odcisku skan słabnie, a widać podeszwę
+        float sole = gPrint.w < 0.5 ? 0.0 : smoothstep(0.003, 0.011, -footprint(spot) / max(gSoft, 0.05)) * smoothstep(0.15, 0.5, gSoft);
+        gSlope *= 1.0 - 0.75 * sole;
+        // nachylenie grud, kolein i śladów liczymy z różnicy wysokości na 1 cm
+        gSlope -= vec2(forms(spot + vec2(0.01, 0.0)) - shape, forms(spot + vec2(0.0, 0.01)) - shape) * RELIEF / 0.01;
         // ciemne szczeliny są już w barwie skanów (pack-ground.mjs); tu tylko gasimy w nich połysk
         gCavity = 1.0 - clamp(0.1 - height * 1.5, 0.0, 0.7);
         float grain = 1.0;
@@ -379,6 +452,20 @@ export function patchGround(material: MeshStandardMaterial, floor: Texture, maps
         // przy skałach barwa z Blendera jest bardzo ciemna (tam miało być samo błoto), więc piasek ją rozjaśnia
         diffuseColor.rgb = share.x * sand.rgb * max(vColor.rgb, vec3(0.50, 0.41, 0.30)) + share.y * wetMud.rgb * max(vColor.rgb * 0.5, vec3(0.20, 0.165, 0.125))
           + share.z * litter.rgb * max(vColor.rgb, vec3(0.21, 0.17, 0.115));
+        diffuseColor.rgb += share2.x * gravel.rgb * max(vColor.rgb, vec3(0.50, 0.44, 0.35)) + share2.y * stone.rgb * vec3(0.36, 0.335, 0.28) * (0.75 + 0.5 * blot);
+        // dno śladów i kolein dostaje mniej światła i dłużej trzyma wilgoć
+        vec3 packed = share.x * max(vColor.rgb, vec3(0.50, 0.41, 0.30)) + share.y * max(vColor.rgb * 0.5, vec3(0.20, 0.165, 0.125))
+          + share.z * max(vColor.rgb, vec3(0.21, 0.17, 0.115)) + share2.x * vec3(0.50, 0.44, 0.35) + share2.y * vec3(0.36, 0.335, 0.28);
+        diffuseColor.rgb = mix(diffuseColor.rgb, packed * 0.17, 0.55 * sole);
+        float pressed = max(smoothstep(0.1, 0.8, -shape), 0.8 * sole);
+        diffuseColor.rgb *= 1.0 - 0.48 * pressed;
+        // mech: najpierw w zagłębieniach, na końcu przykrywa wszystko
+        vec3 cushion = textureGrad(uNoise, spot / 0.55, gDx / 0.55, gDy / 0.55).rgb;
+        float mossy = gExtra.z <= 0.0 ? 0.0 : smoothstep(0.42, 0.62, gExtra.z * 0.62 + cushion.b * 0.30 + (litter.a - 0.5) * 0.55);
+        // kształt listków bierzemy ze skanu ściółki, bo sam szum wygląda z bliska jak rozmazany dywan
+        vec3 mossColor = mix(vec3(0.030, 0.038, 0.012), vec3(0.085, 0.105, 0.030), cushion.b) * (0.25 + 3.6 * dot(litter.rgb, vec3(0.333)));
+        diffuseColor.rgb = mix(diffuseColor.rgb, mossColor, mossy);
+        gSlope = mix(gSlope, (cushion.rg * 2.0 - 1.0) * 0.9 + litterSlope, mossy);
         // metry nad (-) albo pod (+) wodą: grudki wystają z wody, a dołki obok niej są zalane
         float rim = (dno.r - 0.5) * 0.30 + (blot - 0.5) * 0.010 - height * RELIEF * 0.45 * near;
         gWater = smoothstep(-0.0005, 0.0020, rim);
@@ -386,9 +473,12 @@ export function patchGround(material: MeshStandardMaterial, floor: Texture, maps
         gWet = max(smoothstep(-0.055, -0.012, rim), mud * 0.85);
         // mokre jest ciemne, ale matowe. Lśnią tylko dołki, w których stoi woda, i to nie wszędzie
         float soaked = smoothstep(0.45, 0.7, blot * 0.6 + grit * 0.4) * smoothstep(0.02, -0.16, height) * gWet;
-        gRough = mix(dot(share, vec3(mix(0.97, 0.86, gWet), 0.82, mix(0.95, 0.84, gWet))), 0.30, soaked * mix(0.5, 1.0, mud));
+        gRough = dot(share, vec3(mix(0.97, 0.86, gWet), 0.82, mix(0.95, 0.84, gWet))) + share2.x * mix(0.92, 0.66, gWet) + share2.y * mix(0.90, 0.48, gWet);
+        gRough = mix(gRough, 0.30, soaked * mix(0.5, 1.0, mud));
+        gRough = mix(gRough, 0.45, pressed * mud * smoothstep(0.35, 0.6, blot));       // w śladach i koleinach stoi wilgoć
+        gRough = mix(gRough, 0.96, mossy);
         diffuseColor.rgb *= 0.82 + 0.36 * blot2;
-        diffuseColor.rgb *= mix(vec3(1.0), vec3(0.55, 0.52, 0.47), gWet * (1.0 - 0.4 * mud));
+        diffuseColor.rgb *= mix(vec3(1.0), vec3(0.55, 0.52, 0.47), gWet * (1.0 - 0.4 * mud) * (1.0 - 0.5 * mossy));
         diffuseColor.rgb *= mix(grain, 1.0, gWater * 0.7);
         if (gWater > 0.0) {
           float depth = max(rim, 0.0);
