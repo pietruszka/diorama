@@ -6,9 +6,11 @@
 import './style.css';
 import { PCFShadowMap, PerspectiveCamera, Scene, Vector3, WebGLRenderer } from 'three';
 import { Input, isTouchDevice } from './input.ts';
+import { Life } from './life.ts';
 import { Markers } from './markers.ts';
 import { Player } from './player.ts';
 import { WaterMirror } from './reflections.ts';
+import { Sharpness } from './sharpness.ts';
 import { TriggerSystem, type Vec3 } from './triggers.ts';
 import { Ui } from './ui.ts';
 import { START, VIEWPOINTS, type Viewpoint } from './viewpoints.ts';
@@ -29,9 +31,12 @@ const scene = new Scene();
 const camera = new PerspectiveCamera(70, 1, 0.08, 500);
 camera.rotation.order = 'YXZ'; // najpierw obrót w poziomie, potem w pionie: horyzont się nie przechyla
 
+/** Zmniejsza liczbę pikseli, gdy brakuje płynności. ?ostro wyłącza to, do porównań i zdjęć. */
+const sharpness = params.has('ostro') ? null : new Sharpness(resize);
+
 function resize(): void {
   // ekrany telefonów mają gęstość 3x; rysowanie 9x więcej pikseli zabiłoby płynność
-  renderer.setPixelRatio(Math.min(devicePixelRatio, isTouchDevice ? 1.5 : 2));
+  renderer.setPixelRatio(Math.min(devicePixelRatio, isTouchDevice ? 1.5 : 2) * (sharpness?.scale ?? 1));
   renderer.setSize(innerWidth, innerHeight, false);
   camera.aspect = innerWidth / innerHeight;
   camera.updateProjectionMatrix();
@@ -42,13 +47,15 @@ resize();
 async function main(): Promise<void> {
   const ui = new Ui(isTouchDevice);
   const sky = new Sky(scene, renderer, lowPower, params.get('nastroj') === 'dawne');
-  const { collision, puddles, debris } = await loadWorld(scene, lowPower, (r) => ui.progress(r)).catch((error: unknown) => {
+  const { collision, puddles, debris, drips, water } = await loadWorld(scene, lowPower, (r) => ui.progress(r)).catch((error: unknown) => {
     ui.fail('Nie udało się wczytać modelu. Odśwież stronę.');
     throw error;
   });
   const player = new Player(collision);
   // ?lustro=nie wyłącza odbicia skał, do porównania obrazu i płynności
   const mirror = lowPower || params.get('lustro') === 'nie' ? null : new WaterMirror(renderer, scene, puddles, collision);
+  // ?zycie=nie wyłącza owady, krople i opadające igły, do porównania płynności
+  const life = params.get('zycie') === 'nie' ? null : new Life(scene, renderer, { collision, puddles, drips, water }, lowPower);
   const input = new Input(player, canvas);
   const markers = new Markers(scene, VIEWPOINTS);
   const triggers = new TriggerSystem(
@@ -62,6 +69,7 @@ async function main(): Promise<void> {
 
   const eye = new Vector3();
   const look = new Vector3();
+  const ahead = new Vector3();
 
   /** Obrót potrzebny, żeby z punktu from patrzeć na to. */
   function anglesTo(from: Vec3, to: Vec3): { yaw: number; pitch: number } {
@@ -146,10 +154,13 @@ async function main(): Promise<void> {
   let previous = performance.now();
   let frames = 0;
   let fpsFrom = previous;
+  let ready = false;
+  let resultUntil = 0; // do tej chwili pole licznika pokazuje wynik pomiaru
 
-  renderer.setAnimationLoop((now: number) => {
+  const draw = (now: number): void => {
     const delta = Math.min(Math.max(now - previous, 0) / 1000, 0.25);
     previous = now;
+    if (ready) sharpness?.update(delta);
 
     input.apply();
     if (mode === 'walking') player.update(delta);
@@ -168,26 +179,46 @@ async function main(): Promise<void> {
     markers.update(now / 1000, delta);
     sky.follow(player.position);
     debris.update(camera.position);
+    life?.update(camera.position, Math.min(delta, 0.05), camera.getWorldDirection(ahead));
     mirror?.update(camera, delta);
     renderer.render(scene, camera);
 
     frames++;
-    if (debug && now - fpsFrom > 500) {
+    if (debug && now > resultUntil && now - fpsFrom > 500) {
       const { x, y, z } = player.position;
       const { calls, triangles } = renderer.info.render;
       debugBox.textContent =
         `${Math.round((frames * 1000) / (now - fpsFrom))} FPS  ${calls} wywołań  ${Math.round(triangles / 1000)} tys. trójkątów` +
         `${mirror?.cost.calls ? `  + lustro ${mirror.cost.calls} / ${Math.round(mirror.cost.triangles / 1000)} tys.` : ''}\n` +
-        `mapa ${(x + 60).toFixed(1)}, ${(z + 45).toFixed(1)}  wys. ${y.toFixed(2)}`;
+        `mapa ${(x + 60).toFixed(1)}, ${(z + 45).toFixed(1)}  wys. ${y.toFixed(2)}  ostrość ${Math.round((sharpness?.scale ?? 1) * 100)}%`;
       frames = 0;
       fpsFrom = now;
     }
-  });
+  };
+  renderer.setAnimationLoop(draw);
 
   // uchwyt do testów i zabawy w konsoli, tylko z ?debug
-  if (debug) Object.assign(window, { diorama: { player, scene, camera, mirror, renderer, viewpoints: VIEWPOINTS, mode: () => mode } });
+  if (debug) {
+    let busy = false;
+    const pomiar = async (): Promise<unknown> => {
+      if (busy) return;
+      busy = true;
+      renderer.setAnimationLoop(null);
+      const { measure } = await import('./perf.ts');
+      const result = await measure(renderer, scene, camera, mirror, (text) => (debugBox.textContent = text));
+      console.table(result);
+      resultUntil = performance.now() + 30000;
+      renderer.setAnimationLoop(draw);
+      busy = false;
+      return result;
+    };
+    addEventListener('keydown', (e) => void (e.code === 'KeyP' && !e.repeat && pomiar()));
+    Object.assign(window, { pomiar });
+  }
+  if (debug) Object.assign(window, { diorama: { player, scene, camera, mirror, life, renderer, viewpoints: VIEWPOINTS, mode: () => mode } });
   await mirror?.prepare(camera);
   ui.ready();
+  ready = true;
   frames = 0;
   fpsFrom = performance.now();
 }

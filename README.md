@@ -55,6 +55,7 @@ blender/
   trees.py              drzewa, paprocie, trawa, kamienie
   debris.py             luźne drobiazgi: kamyki, odłamki, patyki, szyszki, korzenie
   litter.py             modele patyków (16) i szyszek (10)
+  drips.py              krawędzie okapów, z których kapie woda
   bake.py               wypala światło nieba i odbite do wierzchołków skał i gruntu
   scene.py              składa wszystko, eksportuje .blend i .glb
   render.py             rendery i porównanie ze zdjęciem
@@ -64,6 +65,8 @@ web/src/
   light.ts, mood.json   pochmurne światło i odczyt światła wypalonego w Blenderze
   rock.ts               powierzchnia skał i gruntu: faktura, wilgoć, glony, mech, kałuże
   reflections.ts        odbicie skał w najważniejszej kałuży (tylko komputer)
+  life.ts               krople, nartniki, muszki, opadające igły i liście
+  rings.ts              kręgi na wodzie, które wyginają odbicie
   collision.ts          pytania do siatki kolizji (BVH)
   player.ts             fizyka chodzenia
   input.ts              mysz, klawiatura, dotyk
@@ -169,9 +172,14 @@ Shader to mały program, który karta graficzna uruchamia dla każdego piksela. 
 - **Lustro** (`reflections.ts`): scenę rysujemy drugi raz, z kamery odbitej pod taflą. Kosztuje to drugie tyle
   trójkątów, ale tylko wtedy, gdy w kadrze jest woda. Po dopisaniu `?debug` widać ten koszt obok liczby FPS,
   a `?debug&lustro=nie` wyłącza lustro do porównania. Telefon rysuje bez lustra.
+- **Drobne życie** (`life.ts`): krople spod okapów, nartniki na kałużach, roje muszek i opadające igły. Kropla, nartnik i liść
+  robią na wodzie krąg (`rings.ts`). `?zycie=nie` wyłącza to wszystko do porównania.
 
   ![Lustro przed i po](wynik/swiatlo/porownanie-lustro.jpg)
 
+- **Płynność**: najwięcej kosztuje grunt, bo jego wygląd liczy się osobno dla każdego piksela. Gdy komputer nie nadąża, spacer
+  sam rysuje trochę mniej pikseli (`sharpness.ts`), a potem wraca do pełnej ostrości. `?ostro` to wyłącza. Żeby sprawdzić, co
+  spowalnia, dopisz `?debug`, stań w wolnym miejscu i naciśnij **P**: w rogu pojawi się koszt każdej części w milisekundach.
 - **Telefon** dostaje prostszą wersję: dwa rzuty zamiast trzech i bez drobnych szczegółów z bliska.
   `?lekko` włącza ją na komputerze.
 - Faktura piaskowca powstaje w `textures.py`. Nie ma w niej cudzych zdjęć (skany ma tylko grunt).

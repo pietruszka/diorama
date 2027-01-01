@@ -22,7 +22,7 @@ async function open(options, label) {
   const page = await (await browser.newContext(options)).newPage();
   page.on('console', (m) => ['error', 'warning'].includes(m.type()) && check(`konsola ${label}`, false, m.text()));
   page.on('pageerror', (e) => check(`wyjątek ${label}`, false, e.message));
-  await page.goto(`${URL_BASE}/?debug`);
+  await page.goto(`${URL_BASE}/?debug&ostro`);
   await page.waitForSelector('#start-button:enabled', { timeout: 60000 });
   return page;
 }
