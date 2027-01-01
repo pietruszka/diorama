@@ -48,6 +48,8 @@ for (const primitive of root.listMeshes().flatMap((m) => m.listPrimitives())) {
 }
 tops.getBaseColorTextureInfo().setTexCoord(0);
 tops.setNormalTexture(null);
+// grunt ma w przeglądarce własne skany (scripts/pack-ground.mjs)
+materials.grunt.setBaseColorTexture(null).setNormalTexture(null);
 const mask = fileURLToPath(new URL('../../build/tekstury/dno.png', import.meta.url));
 await sharp(mask).removeAlpha()
   .webp({ lossless: true, effort: 6 }).toFile(fileURLToPath(new URL('../public/model/dno.webp', import.meta.url)));

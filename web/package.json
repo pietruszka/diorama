@@ -8,6 +8,7 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "optimize-model": "node scripts/optimize-model.mjs",
+    "pack-ground": "node scripts/pack-ground.mjs",
     "check-walk": "node scripts/check-walk.ts",
     "screenshots": "node scripts/screenshots.mjs",
     "compare-light": "node scripts/compare-light.mjs"

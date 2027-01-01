@@ -12,7 +12,7 @@ import {
 import { MIRROR } from './reflections.ts';
 
 /** Kafelek szumu liczony przy starcie (nic nie waży w pobieraniu). rg = nachylenie mchu, b = wysokość mchu, a = plamy. */
-function makeNoise(): DataTexture {
+function makeNoise(round = false): DataTexture {
   const N = 256;
   let seed = 7;
   const random = (): number => (seed = (seed * 16807) % 2147483647) / 2147483647;
@@ -27,8 +27,23 @@ function makeNoise(): DataTexture {
       return (at(0, 0) * (1 - tx) + at(1, 0) * tx) * (1 - ty) + (at(0, 1) * (1 - tx) + at(1, 1) * tx) * ty;
     };
   };
+  /** Szum gradientowy: plamy są okrągławe. Zwykły (wyżej) ma kwadratowe plamy i na gruncie dawał prostokąty. */
+  const roundLayer = (cells: number): ((x: number, y: number) => number) => {
+    const angle = Float32Array.from({ length: cells * cells }, () => random() * Math.PI * 2);
+    return (x, y) => {
+      const fx = (x / N) * cells, fy = (y / N) * cells;
+      const ix = Math.floor(fx), iy = Math.floor(fy);
+      const s = (t: number): number => t * t * t * (t * (t * 6 - 15) + 10);
+      const dot = (i: number, j: number): number => {
+        const a = angle[((iy + j) % cells) * cells + ((ix + i) % cells)];
+        return Math.cos(a) * (fx - ix - i) + Math.sin(a) * (fy - iy - j);
+      };
+      const tx = s(fx - ix), ty = s(fy - iy);
+      return 0.5 + 0.9 * ((dot(0, 0) * (1 - tx) + dot(1, 0) * tx) * (1 - ty) + (dot(0, 1) * (1 - tx) + dot(1, 1) * tx) * ty);
+    };
+  };
   const sum = (cells: number[], gain: number): Float32Array => {
-    const layers = cells.map(layer);
+    const layers = cells.map(round ? roundLayer : layer);
     const out = new Float32Array(N * N);
     for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
       let v = 0, a = 1, total = 0;
@@ -58,6 +73,7 @@ function makeNoise(): DataTexture {
 }
 
 const NOISE = { uNoise: { value: makeNoise() } };
+const GROUND_NOISE = { uNoise: { value: makeNoise(true) } };
 
 const TRIPLANAR = /* glsl */ `
   uniform sampler2D uNoise;
@@ -212,42 +228,185 @@ const MIRROR_LOOKUP = /* glsl */ `
   }
   #include <lights_fragment_end>`;
 
-export function patchGround(material: MeshStandardMaterial, floor: Texture, mirror: boolean): void {
-  material.customProgramCacheKey = () => `grunt|lustro:${mirror}`;
+/** Skany gruntu z scripts/pack-ground.mjs: [barwa, kształt]. */
+export const GROUND_SETS = ['piasek', 'bloto', 'sciolka'] as const;
+export type GroundMaps = Record<(typeof GROUND_SETS)[number], [Texture, Texture]>;
+
+/**
+ * Grunt z trzech skanów: piasek na ścieżkach i w przejściach, błoto przy wodzie, ściółka w lesie.
+ * Na granicy wygrywa ten, który w danym punkcie jest wyższy, więc ziarna piasku wystają z błota,
+ * zamiast się z nim rozmywać. Ta sama wysokość decyduje, które zagłębienia zalewa woda.
+ */
+const GROUND_HEAD = /* glsl */ `
+  uniform sampler2D uNoise, uFloor, uSandColor, uSandShape, uMudColor, uMudShape, uLitterColor, uLitterShape;
+  float gWet, gFilm, gWater, gRough, gCavity;
+  vec2 gSlope;
+  vec3 gArea;                 // ile tu piasku, błota i ściółki
+  float gTurn;                // który z dwóch ułożeń skanu: 0 = prosto, 1 = obrócony
+  float gLevel;               // poziom szczegółów głębi dla skanu o boku 1 m
+  vec2 gDx, gDy;              // zmiana położenia między pikselami, dla wyboru poziomu szczegółów
+  const vec3 TILE = vec3(2.0, 2.3, 2.0);                 // rozmiar skanów w metrach
+  const float RELIEF = 0.070;                            // metry między najniższym a najwyższym punktem skanu
+  const mat2 TURN = mat2(0.788, 0.616, -0.616, 0.788);   // drugie ułożenie, żeby nie było widać powtarzania
+
+  vec2 place(vec2 p, float size, bool turned) { return turned ? TURN * (p / size) * 0.87 + 0.37 : p / size; }
+  vec4 look(sampler2D t, vec2 p, float size, bool turned) {
+    vec2 dx = gDx / size, dy = gDy / size;
+    if (turned) { dx = TURN * dx * 0.87; dy = TURN * dy * 0.87; }
+    return textureGrad(t, place(p, size, turned), dx, dy);
+  }
+  /** Barwa i wysokość (a). slope = nachylenie. */
+  vec4 scan(sampler2D color, sampler2D shape, vec2 p, float size, out vec2 slope) {
+    vec4 c = vec4(0.0);
+    slope = vec2(0.0);
+    for (int i = 0; i < 2; i++) {
+      bool turned = i == 1;
+      float w = turned ? gTurn : 1.0 - gTurn;
+      if (w < 0.01) continue;
+      vec3 s = look(shape, p, size, turned).rgb;
+      vec2 tilt = s.rg * 2.0 - 1.0;
+      c += w * vec4(look(color, p, size, turned).rgb, s.b);
+      slope += w * (turned ? tilt * TURN : tilt);
+    }
+    return c;
+  }
+  /** Grudy i dołki po kilkanaście centymetrów, których nie ma ani w siatce, ani w skanach. */
+  float lumps(vec2 p) { return (textureGrad(uNoise, TURN * p / 2.3, TURN * gDx / 2.3, TURN * gDy / 2.3).a - 0.5) * 0.40; }
+  /**
+   * Wysokość dla głębi: bez szczegółów poniżej ok. 3 cm. Pojedyncze źdźbło byłoby pionową ścianką,
+   * po której skan rozciąga się w smugi i "zęby grzebienia"; drobne ziarno robi nachylenie i barwa.
+   */
+  float scanHeight(sampler2D shape, vec2 p, float size) {
+    float level = gLevel - log2(size);
+    if (gTurn < 0.01 || gTurn > 0.99) return textureLod(shape, place(p, size, gTurn > 0.5), level).b;
+    return mix(textureLod(shape, place(p, size, false), level).b, textureLod(shape, place(p, size, true), level).b, gTurn);
+  }
+  /** Wysokość gruntu w punkcie p, od ok. 0 do 1. */
+  float relief(vec2 p) {
+    float h = lumps(p);
+    if (gArea.x > 0.03) h += gArea.x * scanHeight(uSandShape, p, TILE.x);
+    if (gArea.y > 0.03) h += gArea.y * scanHeight(uMudShape, p, TILE.y);
+    if (gArea.z > 0.03) h += gArea.z * scanHeight(uLitterShape, p, TILE.z);
+    return h;
+  }
+  /**
+   * Głębia (parallax occlusion): idziemy wzdłuż promienia wzroku w dół, aż trafi w grudkę. Dzięki temu
+   * bliższe ziarna zasłaniają dalsze. Zwraca punkt na mapie, który naprawdę widać.
+   */
+  vec2 dig(vec2 p, vec3 toEye, float amount) {
+    vec2 slide = -toEye.xz / max(toEye.y, 0.28) * RELIEF * 0.7 * amount;   // na całą głębokość; pełne RELIEF żłobi smugi na stromych grudach
+    float steps = floor(mix(36.0, 16.0, toEye.y));
+    float level = 1.0, step_ = 1.0 / steps;
+    vec2 q = p - slide * 0.5;                                        // siatka leży w połowie wysokości
+    float above = level - relief(q), before = above;
+    for (float i = 0.0; i < steps && above > 0.0; i++) {
+      before = above;
+      level -= step_;
+      q += slide * step_;
+      above = level - relief(q);
+    }
+    return q - slide * step_ * clamp(above / min(above - before, -1e-4), 0.0, 1.0);
+  }`;
+
+export function patchGround(material: MeshStandardMaterial, floor: Texture, maps: GroundMaps, lowPower: boolean): void {
+  const mirror = !lowPower;
+  material.map = material.normalMap = null; // zastępują je skany
+  material.customProgramCacheKey = () => `grunt|${lowPower}`;
+  const scans = {
+    uSandColor: { value: maps.piasek[0] }, uSandShape: { value: maps.piasek[1] },
+    uMudColor: { value: maps.bloto[0] }, uMudShape: { value: maps.bloto[1] },
+    uLitterColor: { value: maps.sciolka[0] }, uLitterShape: { value: maps.sciolka[1] },
+  };
   material.onBeforeCompile = (shader: WebGLProgramParametersWithUniforms) => {
-    Object.assign(shader.uniforms, NOISE, { uFloor: { value: floor } }, mirror ? MIRROR : {});
+    Object.assign(shader.uniforms, GROUND_NOISE, scans, { uFloor: { value: floor } }, mirror ? MIRROR : {});
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>\nuniform sampler2D uNoise;\nuniform sampler2D uFloor;\n${mirror ? MIRROR_UNIFORMS : ''}float gWet, gFilm, gWater;`)
+      .replace('#include <common>', `#include <common>\n${lowPower ? '#define LEKKO\n' : MIRROR_UNIFORMS}${GROUND_HEAD}`)
       .replace('#include <color_fragment>', /* glsl */ `#include <color_fragment>
-        float blot = texture2D(uNoise, vWorld.xz / 2.3).a;
-        float blot2 = texture2D(uNoise, vWorld.xz / 7.9 + 0.4).a;
+        float blot = texture2D(uNoise, mat2(0.92, 0.39, -0.39, 0.92) * vWorld.xz / 2.9).a;
+        float blot2 = texture2D(uNoise, mat2(0.53, -0.85, 0.85, 0.53) * vWorld.xz / 9.3 + 0.4).a;
         float grit = texture2D(uNoise, vWorld.xz / 0.55 + 0.2).a;
         float near = 1.0 - smoothstep(0.004, 0.02, length(fwidth(vWorld.xz)));   // z daleka drobny szum tylko migocze
         vec4 dno = texture2D(uFloor, vWorld.xz / vec2(120.0, 90.0) + 0.5);
-        // metry nad (-) albo pod (+) wodą; szum to drobne nierówności, na które siatka jest za rzadka
-        float rim = (dno.r - 0.5) * 0.30 + (blot - 0.5) * 0.012 + (grit - 0.5) * 0.006 * near;
-        gWater = smoothstep(-0.0005, 0.0025, rim);
-        gFilm = smoothstep(-0.018, -0.001, rim);                           // tuż nad wodą błyszczy cienka warstwa wody
-        float mud = dno.g * smoothstep(0.25, 0.6, blot * 0.5 + grit * 0.5 + 0.25 * dno.g);
+        // ile czego: barwa z Blendera zna ścieżki (jasne) i las (zielonkawy), maska dna zna przejścia i błoto
+        float mudShare = dno.g * smoothstep(0.38, 0.68, blot * 0.5 + grit * 0.5 + 0.25 * dno.g);
+        float passage = 1.0 - smoothstep(0.35, 0.75, dno.b + (blot2 - 0.5) * 0.3);
+        float sandShare = max(smoothstep(0.45, 0.75, vColor.r), passage * smoothstep(0.35, 0.6, blot2 * 0.6 + blot * 0.4));
+        gArea = vec3(sandShare * (1.0 - mudShare), mudShare, (1.0 - sandShare) * (1.0 - mudShare));
+        gDx = dFdx(vWorld.xz);
+        gDy = dFdy(vWorld.xz);
+        gLevel = max(log2(max(length(gDx), length(gDy)) * 1024.0), 5.0);
+        vec3 toEye = cameraPosition - vWorld;
+        float away = length(toEye);
+        toEye /= away;
+        vec2 spot = vWorld.xz;
+        #ifdef LEKKO
+          gTurn = 0.0;
+        #else
+          gTurn = smoothstep(0.47, 0.53, blot2);
+          float deep = 1.0 - smoothstep(5.0, 11.0, away);
+          if (deep > 0.0) spot = dig(spot, toEye, deep);
+        #endif
+        vec2 sandSlope, mudSlope, litterSlope;
+        vec4 sand = scan(uSandColor, uSandShape, spot, TILE.x, sandSlope);
+        vec4 wetMud = scan(uMudColor, uMudShape, spot, TILE.y, mudSlope);
+        vec4 litter = scan(uLitterColor, uLitterShape, spot, TILE.z, litterSlope);
+        vec3 heights = vec3(sand.a, wetMud.a, litter.a);
+        vec3 share = gArea * 1.6 + heights * step(0.004, gArea);
+        share = max(share - max(share.x, max(share.y, share.z)) + 0.2, 0.0) * step(0.004, gArea);
+        share /= share.x + share.y + share.z;
+        float mud = share.y;
+        float lump = lumps(spot);
+        float height = dot(share, heights) - 0.5 + lump;
+        gSlope = share.x * sandSlope + share.y * mudSlope + share.z * litterSlope;
+        // nachylenie grud liczymy z różnicy wysokości na 2 cm
+        gSlope -= vec2(lumps(spot + vec2(0.02, 0.0)) - lump, lumps(spot + vec2(0.0, 0.02)) - lump) * RELIEF / 0.02;
+        // ciemne szczeliny są już w barwie skanów (pack-ground.mjs); tu tylko gasimy w nich połysk
+        gCavity = 1.0 - clamp(0.1 - height * 1.5, 0.0, 0.7);
+        float grain = 1.0;
+        #ifndef LEKKO
+          // z bliska dochodzi druga, kilka razy gęstsza warstwa ziarna
+          float close = 1.0 - smoothstep(1.8, 4.5, away);
+          if (close > 0.0) {
+            vec3 fine = textureGrad(uSandShape, spot * 2.7 + 0.13, gDx * 2.7, gDy * 2.7).rgb;
+            gSlope += (fine.rg * 2.0 - 1.0) * 0.8 * close;
+            grain = 1.0 - clamp((0.5 - fine.b) * 1.6, -0.25, 0.40) * close;
+          }
+        #endif
+        // skany są zrobione w miękkim świetle: wyostrzamy różnice jasności między ziarnami
+        sand.rgb *= pow(dot(sand.rgb, vec3(0.333)) / 0.205 + 0.02, 0.45);
+        wetMud.rgb *= pow(dot(wetMud.rgb, vec3(0.333)) / 0.205 + 0.02, 0.35);
+        litter.rgb *= pow(dot(litter.rgb, vec3(0.333)) / 0.205 + 0.02, 0.6);
+        // przy skałach barwa z Blendera jest bardzo ciemna (tam miało być samo błoto), więc piasek ją rozjaśnia
+        diffuseColor.rgb = share.x * sand.rgb * max(vColor.rgb, vec3(0.50, 0.41, 0.30)) + share.y * wetMud.rgb * max(vColor.rgb * 0.5, vec3(0.20, 0.165, 0.125))
+          + share.z * litter.rgb * max(vColor.rgb, vec3(0.21, 0.17, 0.115));
+        // metry nad (-) albo pod (+) wodą: grudki wystają z wody, a dołki obok niej są zalane
+        float rim = (dno.r - 0.5) * 0.30 + (blot - 0.5) * 0.010 - height * RELIEF * 0.45 * near;
+        gWater = smoothstep(-0.0005, 0.0020, rim);
+        gFilm = smoothstep(-0.006, -0.0005, rim);                          // cienka woda tylko przy samym brzegu
         gWet = max(smoothstep(-0.055, -0.012, rim), mud * 0.85);
-        diffuseColor.rgb *= mix(vec3(1.0), vec3(0.62, 0.57, 0.52), mud);
+        // mokre jest ciemne, ale matowe. Lśnią tylko dołki, w których stoi woda, i to nie wszędzie
+        float soaked = smoothstep(0.45, 0.7, blot * 0.6 + grit * 0.4) * smoothstep(0.02, -0.16, height) * gWet;
+        gRough = mix(dot(share, vec3(mix(0.97, 0.86, gWet), 0.82, mix(0.95, 0.84, gWet))), 0.30, soaked * mix(0.5, 1.0, mud));
         diffuseColor.rgb *= 0.82 + 0.36 * blot2;
-        diffuseColor.rgb *= mix(vec3(1.0), vec3(0.55, 0.52, 0.47), gWet);
+        diffuseColor.rgb *= mix(vec3(1.0), vec3(0.55, 0.52, 0.47), gWet * (1.0 - 0.4 * mud));
+        diffuseColor.rgb *= mix(grain, 1.0, gWater * 0.7);
         if (gWater > 0.0) {
           float depth = max(rim, 0.0);
           vec3 bed = mix(diffuseColor.rgb, vec3(0.023, 0.0185, 0.0135) * (0.6 + 0.8 * blot), smoothstep(0.0, 0.05, depth));
-          vec3 toEye = normalize(cameraPosition - vWorld);
           float slant = sqrt(1.0 - (1.0 - toEye.y * toEye.y) / 1.777);     // cosinus kąta pod wodą, po załamaniu
           vec3 passed = exp(-vec3(3.5, 7.5, 22.0) * depth * (1.0 + 1.0 / slant));   // pochłanianie na metr
           vec3 silt = vec3(0.0100, 0.0084, 0.0062);                         // trochę zawiesiny w wodzie
           diffuseColor.rgb = mix(diffuseColor.rgb, bed * passed + silt * (1.0 - passed), gWater);
         }`)
-      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(mix(mix(0.96, 0.5, gWet), 0.25, gFilm), 0.05, gWater);')
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(mix(gRough, 0.25, gFilm), 0.05, gWater);')
       // three.js zakłada 4% odbicia na wprost, woda ma 2%: patrząc z góry, widać dno zamiast nieba
       .replace('#include <lights_physical_fragment>', /* glsl */ `#include <lights_physical_fragment>
-        material.specularColor = material.specularColorBlended = vec3(mix(0.04, 0.02, max(gFilm, gWater)));`)
+        material.specularColor = material.specularColorBlended = vec3(mix(0.04 * gCavity, 0.02, max(gFilm, gWater)));   // w szczelinie nic się nie odbija`)
       .replace('#include <lights_fragment_end>', mirror ? MIRROR_LOOKUP : '#include <lights_fragment_end>')
       .replace('#include <normal_fragment_maps>', /* glsl */ `#include <normal_fragment_maps>
-        normal = normalize(mix(normal, (viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz, max(gWater, gFilm * 0.9)));   // cienka woda wygładza ziarno gruntu`);
+        // skany leżą płasko na mapie, więc nachylenie x i y kafelka to po prostu x i z świata
+        vec3 bumpy = normalize(vWorldNormal) + vec3(gSlope.x, 0.0, gSlope.y) * 1.25;
+        bumpy = mix(normalize(bumpy), vec3(0.0, 1.0, 0.0), max(gWater, gFilm * 0.8));   // cienka woda wygładza ziarno gruntu
+        normal = normalize((viewMatrix * vec4(bumpy, 0.0)).xyz);`);
   };
 }

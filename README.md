@@ -19,7 +19,8 @@ nie jest potrzebny do samego spaceru. Po dopisaniu `?debug` do adresu widać lic
 | Polecenie | Co robi |
 |---|---|
 | `blender/build.sh` | buduje całą scenę od zera, wypala światło i renderuje podglądy do `wynik/`; `DIORAMA_WYNIK=build/proba blender/build.sh` robi to samo na próbę w osobnym folderze, a `DIORAMA_WYPALANIE=1x12` (partie x próbki) szybko wypala światło zgrubne |
-| `npm run optimize-model` | kompresuje `wynik/diorama.glb` (57 MB) do `web/public/model/` (5,7 MB razem z obrazkiem `dno.webp`) |
+| `npm run optimize-model` | kompresuje `wynik/diorama.glb` (57 MB) do `web/public/model/` (5,5 MB razem z obrazkiem `dno.webp`) |
+| `npm run pack-ground` | pakuje skany gruntu z `wejscie/tekstury/` do `web/public/model/ziemia/` (1,4 MB, a dla telefonu 0,3 MB) |
 | `npm run check-walk` | sprawdza bez przeglądarki, że do każdego punktu da się dojść |
 | `npm run build`, `npm run preview` | wersja produkcyjna i jej podgląd pod `localhost:4173` |
 | `npm run compare-light -- teraz` | zdjęcia światła z siedmiu stałych miejsc do `wynik/swiatlo/` |
@@ -144,6 +145,18 @@ Shader to mały program, który karta graficzna uruchamia dla każdego piksela. 
 
   ![Dno przed i po](wynik/swiatlo/porownanie-dno.jpg)
 
+- **Grunt** składa się z trzech skanów prawdziwej ziemi: piasek na ścieżkach i w przejściach, błoto przy wodzie,
+  ściółka w lesie. Na granicy wygrywa skan, który w danym punkcie jest wyższy, więc ziarna piasku wystają z błota.
+  Mokry piasek jest ciemny i matowy, a błoto lśni. Skany są z Poly Haven na licencji CC0 (`wejscie/tekstury/ZRODLA.md`).
+
+  ![Grunt przed i po](wynik/swiatlo/porownanie-grunt.jpg)
+
+  Z bliska grunt ma prawdziwą głębię (parallax occlusion): shader idzie wzdłuż wzroku, aż trafi w grudkę, więc
+  bliższe ziarna zasłaniają dalsze. Szczeliny są ciemne (liczy je `pack-ground`, siła: `GAPS`), a mokre błoto lśni tylko w dołkach. Siłę ustawiają `RELIEF`
+  i `lumps()` w `rock.ts`. Telefon ma ciemne szczeliny i matowe błoto, ale bez głębi.
+
+  ![Chropowatość przed i po](wynik/swiatlo/porownanie-chropowatosc.jpg)
+
 - **Lustro** (`reflections.ts`): scenę rysujemy drugi raz, z kamery odbitej pod taflą. Kosztuje to drugie tyle
   trójkątów, ale tylko wtedy, gdy w kadrze jest woda. Po dopisaniu `?debug` widać ten koszt obok liczby FPS,
   a `?debug&lustro=nie` wyłącza lustro do porównania. Telefon rysuje bez lustra.
@@ -152,7 +165,7 @@ Shader to mały program, który karta graficzna uruchamia dla każdego piksela. 
 
 - **Telefon** dostaje prostszą wersję: dwa rzuty zamiast trzech i bez drobnych szczegółów z bliska.
   `?lekko` włącza ją na komputerze.
-- Faktura piaskowca powstaje w `textures.py`. Nie ma w niej cudzych zdjęć.
+- Faktura piaskowca powstaje w `textures.py`. Nie ma w niej cudzych zdjęć (skany ma tylko grunt).
 
 ## Etap 3: jak działają wyzwalacze
 
