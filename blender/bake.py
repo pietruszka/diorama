@@ -1,4 +1,4 @@
-"""Wypala światło nieba i światło odbite do wierzchołków skał i gruntu.
+"""Wypala światło nieba i światło odbite do wierzchołków skał, gruntu i ramy.
 
 Wynik to atrybut _SWIATLO (liczby nieba i słońca: web/src/mood.json):
   rgb = pierwiastek(światło / bakeMax), a = jaka część nieba jest widoczna (0..1)
@@ -23,7 +23,7 @@ import config as cfg
 
 # Kładki tu nie ma: końce desek i poręczy tkwią w słupkach, więc wychodziłyby czarne. Przeglądarka
 # oświetla ją niebem przyciemnionym tak jak grunt pod nią, podobnie jak rośliny.
-OBJECTS = ("skaly", "grunt")
+OBJECTS = ("skaly", "grunt", "rama")
 DATA = json.load(open(os.path.join(cfg.ROOT, "web", "src", "mood.json"), encoding="utf-8"))
 CONTACT = .85     # przyciemnienie gruntu przy samej skale; resztę cienia styku rysuje gęsta siatka przejść
 GREY = np.array([.2126, .7152, .0722])
@@ -247,7 +247,7 @@ def store(name, total, parts, tree):
     bad = buried(ob, tree, raw["widok"])
     v = np.c_[np.sqrt(np.clip((raw["niebo"] + raw["odbite"]) / DATA["bakeMax"], 0, 1)), np.clip(raw["widok"], 0, 1)]
     v = patch(ob, v, bad)
-    if name == "grunt":      # punkt schowany pod skałą ciągnie światło w dół aż do linii styku
+    if name != "skaly":      # punkt schowany pod skałą albo pod ściółką ciągnie światło w dół aż do linii styku
         v = smooth(ob, v)
         v[bad] *= CONTACT
     for old in ("_SWIATLO", "_SWIATLO_A", "_SWIATLO_B"):

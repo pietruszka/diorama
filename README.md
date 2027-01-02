@@ -19,8 +19,9 @@ nie jest potrzebny do samego spaceru. Po dopisaniu `?debug` do adresu widać lic
 | Polecenie | Co robi |
 |---|---|
 | `blender/build.sh` | buduje całą scenę od zera, wypala światło i renderuje podglądy do `wynik/`; `DIORAMA_WYNIK=build/proba blender/build.sh` robi to samo na próbę w osobnym folderze, a `DIORAMA_WYPALANIE=1x12` (partie x próbki) szybko wypala światło zgrubne |
-| `npm run optimize-model` | kompresuje `wynik/diorama.glb` (58 MB) do `web/public/model/` (6,4 MB razem z obrazkiem `dno.webp`) |
+| `npm run optimize-model` | kompresuje `wynik/diorama.glb` (61 MB) do `web/public/model/` (8,2 MB razem z obrazkiem `dno.webp`) |
 | `npm run pack-ground` | pakuje skany gruntu z `wejscie/tekstury/` do `web/public/model/ziemia/` (1,9 MB, a dla telefonu 0,5 MB) |
+| `npm run paint-room` | maluje rozmyty pokój widoczny nad ramą: `web/public/model/pokoj.webp` (5 kB) |
 | `npm run check-walk` | sprawdza bez przeglądarki, że do każdego punktu da się dojść |
 | `npm run build`, `npm run preview` | wersja produkcyjna i jej podgląd pod `localhost:4173` |
 | `npm run compare-light -- teraz` | zdjęcia światła z siedmiu stałych miejsc do `wynik/swiatlo/` |
@@ -52,12 +53,13 @@ blender/
   floor.py              dno przejść: spłaszczenia, woda, błoto, półki, rynienki, koleiny, ślady butów, kępy żwiru i mchu
   rocks.py              bryły skał
   boardwalk.py          kładka, platformy, schody, barierki
+  frame.py              dębowa rama: głęboka skrzynka 3 x 9 cm z uciosami
   trees.py              drzewa i kamienie
   plants.py             runo: 28 modeli paproci, traw, borówki, szczawika, płonnika, siewek i grzybów (miejsca: wejscie/runo-plan.csv)
   debris.py             luźne drobiazgi: kamyki, odłamki, patyki, szyszki, korzenie
   litter.py             modele patyków (16) i szyszek (10)
   drips.py              krawędzie okapów, z których kapie woda
-  bake.py               wypala światło nieba i odbite do wierzchołków skał i gruntu
+  bake.py               wypala światło nieba i odbite do wierzchołków skał, gruntu i ramy
   scene.py              składa wszystko, eksportuje .blend i .glb
   render.py             rendery i porównanie ze zdjęciem
 web/src/
@@ -65,6 +67,7 @@ web/src/
   world.ts              wczytanie modelu, niebo, światło, mgła
   light.ts, mood.json   pochmurne światło i odczyt światła wypalonego w Blenderze
   rock.ts               powierzchnia skał i gruntu: faktura, wilgoć, glony, mech, kałuże
+  frame.ts              rama: słoje dębu, mech przy ziemi, podziałka ołówkiem
   reflections.ts        odbicie skał w najważniejszej kałuży (tylko komputer)
   life.ts               krople, nartniki, muszki, opadające igły i liście
   rings.ts              kręgi na wodzie, które wyginają odbicie
@@ -135,6 +138,17 @@ Adres z `?nastroj=dawne` pokazuje oświetlenie sprzed zmian (z nową fakturą sk
 - **Słońce** jest słabe i świeci na żywo. Mapa cieni jest rysowana od nowa tylko po przejściu kilku metrów.
 - **Kładka i rośliny** nie mają wypalonego światła. Dostają światło nieba przyciemnione tak jak grunt pod nimi.
 - `fill` to mała dolewka światła w najgłębszym cieniu. Nie wynika z fizyki, tylko z czytelności.
+
+## Rama i pokój
+
+Rama jest granicą świata i przypomina, że jesteśmy w dioramie. Ma 9 cm wysokości i 3 cm szerokości, czyli w spacerze 9 x 3 m.
+
+- **Dąb** jest liczony w shaderze (`frame.ts`) tak, jak rośnie pień, więc słoje zgadzają się na ścianie, krawędzi i wierzchu.
+  Mają naturalną wielkość: słój 3-4 mm to w spacerze ponad 30 cm.
+- **Stopa** ramy ciągnie wilgoć od ściółki: jest ciemniejsza, a miejscami porastają ją glony i mech.
+- **Podziałka ołówkiem** co 10 cm to współrzędne mapy, więc mówi też, w którym miejscu dioramy stoimy.
+- **Pokój** nad ramą to jeden mały, rozmyty obrazek. Okna stoją po stronie słońca. Światło nadal liczy się z pochmurnego nieba.
+  Adres z `?pokoj=nie` pokazuje samo niebo, do porównania.
 
 ## Powierzchnia skał
 

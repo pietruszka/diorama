@@ -72,6 +72,11 @@ replace it with a script run unless asked. The script writes to `build/` (git-ig
 - Ground scans: `npm run pack-ground` packs the CC0 photos in `wejscie/tekstury/` into `web/public/model/ziemia/` (`-512` = phone);
   `patchGround` in `rock.ts` blends sand, mud, litter, gravel and bare rock by height. Blender's vertex colours still set the tint; its `sciolka`
   texture is only for Blender renders.
+- Frame: `blender/frame.py` (3 cm wide, 9 cm high, mesh dense enough to hold its own `_SWIATLO`), material `dab`. The oak grain, mossy foot and mitre
+  joint are drawn in `web/src/frame.ts` from world position, so the model ships no texture for it; the pencil marks (map coordinates every 10 cm) are there too.
+- Room above the frame: `npm run paint-room` paints `web/public/model/pokoj.webp`, the dome in `world.ts` shows it. Light and reflections still come from the
+  overcast sky in `mood.json`, as baked. `?pokoj=nie` shows the plain sky.
+- No Blender in the container: `pip install bpy "numpy==2.2.*"` and run `python blender/scene.py` (rebuilds the same scene; newer numpy breaks `np.cross`).
 - Small life: `web/src/life.ts` (drips, water striders, midges, falling needles and leaves), rings on water in `rings.ts` (read by the ground shader).
   Drip places come from `blender/drips.py` as `krople.json`. `?zycie=nie` turns it off.
 - Water mirror: `web/src/reflections.ts` renders one planar reflection, desktop only, for the best-visible puddle listed in

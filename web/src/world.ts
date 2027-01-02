@@ -9,6 +9,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { CollisionWorld } from './collision.ts';
 import { Debris } from './debris.ts';
+import { pencilMarks, patchFrame } from './frame.ts';
 import { GROUND, MOOD, SUN_DIRECTION, isBaked, patchLight, skyColors, useGroundLight } from './light.ts';
 import type { Drip, WaterMap } from './life.ts';
 import type { Puddle } from './reflections.ts';
@@ -72,6 +73,9 @@ export async function loadWorld(scene: Scene, lowPower: boolean, onProgress: (ra
   patchRock(walls, rock, rockNormal, false, lowPower);
   patchRock(tops, rock, rockNormal, true, lowPower);
   patchGround(ground.material as MeshStandardMaterial, floor, maps, rock, rockNormal, lowPower);
+  const oak = meshes.find((m) => (m.material as MeshStandardMaterial).name === 'dab');
+  if (!oak) throw new Error('Model jest niepełny');
+  patchFrame(oak.material as MeshStandardMaterial);
   // ten sam materiał (np. drewno) bywa na siatkach z wypalonym światłem i bez niego: wtedy dwie wersje
   const lit = new Map<string, MeshStandardMaterial>();
   for (const mesh of meshes) {
@@ -93,7 +97,7 @@ export async function loadWorld(scene: Scene, lowPower: boolean, onProgress: (ra
   // najdroższe na końcu: piksele zasłonięte skałą, drzewem albo kamykiem w ogóle się nie policzą
   ground.renderOrder = 1;
   useGroundLight(ground);
-  scene.add(gltf.scene);
+  scene.add(gltf.scene, pencilMarks(collision));
   const debris = new Debris(meshes);
   return { collision, puddles, debris, drips, water: readWater(floor.image as CanvasImageSource) };
 }
@@ -171,6 +175,20 @@ export class Sky {
     scene.add(this.dome);
     if (oldLight) this.useOldLight(scene, renderer);
     else this.useOvercast(scene, renderer);
+  }
+
+  /**
+   * Zamiast nieba nieostry pokój (scripts/paint-room.mjs): diorama stoi na stole, a my jesteśmy w środku.
+   * Światło i odbicia dalej liczą się z pochmurnego nieba, bo takie wypalił Blender.
+   */
+  async showRoom(): Promise<void> {
+    const room = await new TextureLoader().loadAsync(`${import.meta.env.BASE_URL}model/pokoj.webp`);
+    room.colorSpace = SRGBColorSpace;
+    room.wrapS = RepeatWrapping;
+    room.generateMipmaps = false; // na szwie panoramy karta wybrałaby najmniejszą kopię i powstałaby kreska
+    room.minFilter = LinearFilter;
+    this.dome.material.uniforms.room.value = room;
+    this.dome.material.uniforms.roomAmount.value = 1;
   }
 
   /** Pochmurne niebo z lekką mgłą. Te same liczby (mood.json) posłużyły do wypalenia światła w Blenderze. */
@@ -252,6 +270,7 @@ function skyMaterial(): ShaderMaterial {
       horizon: { value: new Color() }, zenith: { value: new Color() }, power: { value: 1 },
       ground: { value: new Color() }, groundAmount: { value: 0 },
       sun: { value: SUN_DIRECTION }, glow: { value: 0 }, clouds: { value: 0 },
+      room: { value: null }, roomAmount: { value: 0 },
     },
     vertexShader: /* glsl */ `
       varying vec3 vDir;
@@ -262,6 +281,7 @@ function skyMaterial(): ShaderMaterial {
     fragmentShader: /* glsl */ `
       uniform vec3 horizon; uniform vec3 zenith; uniform vec3 ground; uniform vec3 sun;
       uniform float power; uniform float groundAmount; uniform float glow; uniform float clouds;
+      uniform sampler2D room; uniform float roomAmount;
       varying vec3 vDir;
       float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
       float noise(vec2 p) {
@@ -285,6 +305,13 @@ function skyMaterial(): ShaderMaterial {
           c = mix(c, bright, cover * clouds);
         }
         c += vec3(1.0, 0.82, 0.55) * lit * glow;                       // poświata słońca
+        if (roomAmount > 0.0) {
+          vec3 wall = texture2D(room, vec2(atan(d.x, -d.z) / 6.2831853 + 0.5, asin(clamp(d.y, -1.0, 1.0)) / 3.14159265 + 0.5)).rgb;
+          wall *= 0.8 + 0.5 * smoothstep(0.75, 1.0, wall.b);              // okno i lampa świecą mocniej niż ściana
+          wall += (hash(gl_FragCoord.xy) - 0.5) / 160.0;                  // ziarno zamiast pasków na gładkiej ścianie
+          float mist = 0.55 * exp(-max(d.y, 0.0) * 5.0);                  // mgła z dioramy wystaje trochę ponad ramę
+          c = mix(c, mix(wall, horizon, mist), roomAmount);
+        }
         c = mix(c, ground, groundAmount * smoothstep(0.02, -0.02, d.y));
         gl_FragColor = vec4(c, 1.0);
         #include <tonemapping_fragment>
