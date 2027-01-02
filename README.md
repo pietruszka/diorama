@@ -19,7 +19,7 @@ nie jest potrzebny do samego spaceru. Po dopisaniu `?debug` do adresu widać lic
 | Polecenie | Co robi |
 |---|---|
 | `blender/build.sh` | buduje całą scenę od zera, wypala światło i renderuje podglądy do `wynik/`; `DIORAMA_WYNIK=build/proba blender/build.sh` robi to samo na próbę w osobnym folderze, a `DIORAMA_WYPALANIE=1x12` (partie x próbki) szybko wypala światło zgrubne |
-| `npm run optimize-model` | kompresuje `wynik/diorama.glb` (61 MB) do `web/public/model/` (7,5 MB razem z obrazkiem `dno.webp`) |
+| `npm run optimize-model` | kompresuje `wynik/diorama.glb` (61 MB) do `web/public/model/` (8,2 MB razem z obrazkiem `dno.webp`) |
 | `npm run pack-ground` | pakuje skany gruntu z `wejscie/tekstury/` do `web/public/model/ziemia/` (1,9 MB, a dla telefonu 0,5 MB) |
 | `npm run paint-room` | maluje rozmyty pokój widoczny nad ramą: `web/public/model/pokoj.webp` (5 kB) |
 | `npm run check-walk` | sprawdza bez przeglądarki, że do każdego punktu da się dojść |
