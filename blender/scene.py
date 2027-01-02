@@ -9,6 +9,7 @@ import bpy                      # noqa: E402
 import numpy as np              # noqa: E402
 import config as cfg            # noqa: E402
 import floor                    # noqa: E402
+import frame                    # noqa: E402
 import textures                 # noqa: E402
 import terrain                  # noqa: E402
 import rocks                    # noqa: E402
@@ -19,27 +20,6 @@ import debris                   # noqa: E402
 import drips                    # noqa: E402
 from boardwalk import Boardwalk  # noqa: E402
 from common import FAR, MeshBuilder, daylight, material, polyline_distance, sample, to_linear  # noqa: E402
-
-FRAME_W, FRAME_TOP, FRAME_BOTTOM = 5.0, 3.6, -3.0
-
-
-def frame(mat):
-    """Dębowa rama wokół planszy, narożniki cięte pod kątem 45 stopni."""
-    mb = MeshBuilder()
-    w, h, f = cfg.W / 2, cfg.H / 2, FRAME_W
-    inner = [(-w, -h), (w, -h), (w, h), (-w, h)]
-    outer = [(-w - f, -h - f), (w + f, -h - f), (w + f, h + f), (-w - f, h + f)]
-    for i in range(4):
-        j = (i + 1) % 4
-        a, b, c, d = inner[i], inner[j], outer[j], outer[i]
-        v = [(*p, z) for z in (FRAME_BOTTOM, FRAME_TOP) for p in (a, b, c, d)]
-        faces = [(5, 4, 7, 6), (0, 4, 5, 1), (2, 6, 7, 3), (0, 1, 2, 3)]
-        L = np.hypot(b[0] - a[0], b[1] - a[1]) / 9
-        k, t = f / 9, (FRAME_TOP - FRAME_BOTTOM) / 9
-        uv = [(L, 0), (0, 0), (-k, k), (L + k, k), (0, 0), (0, t), (L, t), (L, 0),
-              (L + k, 0), (L + k, t), (-k, t), (-k, 0), (0, 0), (L, 0), (L + k, k), (-k, k)]
-        mb.add(v, faces, uv, (1.0, .88, .70))
-    return mb.build("rama", mat)
 
 
 def benches(mat, spots):
@@ -116,7 +96,7 @@ def build_ground_and_rocks():
     terrain.build(soil_mat, foot_dist, terrain.dense_cells((dno["passage"] > .02) & (dno["near"] > -.5), floor.CELL))
     ledges = floor.build_ledges(dno, wall_mat)
     walk.build(wood_mat)
-    frame(wood_mat)
+    frame.build(material("dab", wood, wood_n, .55))
     benches(wood_mat, [(25.4, 13.6, 2.7), (57.6, 83.6, .9), (114.9, 40.5, 1.5)])
 
     return dict(walk=walk, info=info, rock_dist=rock_dist, lines=deck + stairs + terr, tex=tex,

@@ -55,6 +55,11 @@ tops.getBaseColorTextureInfo().setTexCoord(0);
 tops.setNormalTexture(null);
 // grunt ma w przeglądarce własne skany (scripts/pack-ground.mjs)
 materials.grunt.setBaseColorTexture(null).setNormalTexture(null);
+// dąb ramy rysuje shader (src/frame.ts), więc rama nie potrzebuje tekstur, UV ani kolorów
+materials.dab.setBaseColorTexture(null).setNormalTexture(null);
+for (const primitive of root.listMeshes().flatMap((m) => m.listPrimitives())) {
+  if (primitive.getMaterial() === materials.dab) for (const name of ['TEXCOORD_0', 'COLOR_0']) primitive.setAttribute(name, null);
+}
 const mask = fileURLToPath(new URL('dno.png', textures));
 // trzy maski jedna pod drugą w jednym pliku: woda i błoto, formy (koleiny, żwir, skała, mech), ślady butów
 {

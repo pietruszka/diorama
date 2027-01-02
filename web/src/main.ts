@@ -50,7 +50,9 @@ resize();
 async function main(): Promise<void> {
   const ui = new Ui(isTouchDevice);
   const sky = new Sky(scene, renderer, lowPower, params.get('nastroj') === 'dawne');
-  const { collision, puddles, debris, drips, water } = await loadWorld(scene, lowPower, (r) => ui.progress(r)).catch((error: unknown) => {
+  // ?pokoj=nie zostawia nad ramą pochmurne niebo, do porównania
+  const room = params.get('pokoj') === 'nie' || params.get('nastroj') === 'dawne' ? null : sky.showRoom();
+  const [{ collision, puddles, debris, drips, water }] = await Promise.all([loadWorld(scene, lowPower, (r) => ui.progress(r)), room]).catch((error: unknown) => {
     ui.fail('Nie udało się wczytać modelu. Odśwież stronę.');
     throw error;
   });
@@ -218,7 +220,7 @@ async function main(): Promise<void> {
     addEventListener('keydown', (e) => void (e.code === 'KeyP' && !e.repeat && pomiar()));
     Object.assign(window, { pomiar });
   }
-  if (debug) Object.assign(window, { diorama: { player, scene, camera, mirror, life, debris, renderer, viewpoints: VIEWPOINTS, mode: () => mode } });
+  if (debug) Object.assign(window, { diorama: { player, sky, scene, camera, mirror, life, debris, renderer, viewpoints: VIEWPOINTS, mode: () => mode } });
   await mirror?.prepare(camera);
   ui.ready();
   ready = true;
