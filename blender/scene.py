@@ -18,7 +18,7 @@ import bake                     # noqa: E402
 import debris                   # noqa: E402
 import drips                    # noqa: E402
 from boardwalk import Boardwalk  # noqa: E402
-from common import MeshBuilder, daylight, material, polyline_distance, sample, to_linear  # noqa: E402
+from common import FAR, MeshBuilder, daylight, material, polyline_distance, sample, to_linear  # noqa: E402
 
 FRAME_W, FRAME_TOP, FRAME_BOTTOM = 5.0, 3.6, -3.0
 
@@ -141,8 +141,13 @@ def build_plants(d):
     spots = trees.scatter(260, blocked)
     trees.place(models, spots)
     trees.stones(blocked, d["wall_mat"])
-    plants.scatter(dno, spots, free)
+    where = plants.scatter(dno, spots, free)
     debris.scatter(dno, spots, blocked, d["wall_mat"])
+    plants.paint(dno, where)                # po drobiazgach: one rozkładają się według mchu sprzed malowania
+    for name, me in FAR.items():            # po jednej sztuce pod ziemią: przeglądarka bierze z niej tylko kształt
+        ob = bpy.data.objects.new(f"{name}_daleko", me)
+        ob.location.z = -20
+        bpy.context.scene.collection.objects.link(ob)
     drips.save(dno)
 
     # 5. Kolizja: grunt, pokład, a do tego to, przez co nie wolno przejść (skały, barierki, pnie, rama)

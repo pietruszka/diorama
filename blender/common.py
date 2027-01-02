@@ -5,6 +5,9 @@ import numpy as np
 import config as cfg
 
 
+FAR = {}                          # {model: uproszczona siatka na daleko}; scene.py dokłada je do pliku, a debris.ts podmienia
+
+
 def smoothstep(a, b, x):
     t = np.clip((x - a) / (b - a), 0, 1)
     return t * t * (3 - 2 * t)

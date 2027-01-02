@@ -3,12 +3,16 @@
 Każdy gatunek ma kilka modeli, a każda sztuka własny rozmiar, obrót i odcień (web/src/debris.ts). Wszystkie mają
 jeden materiał i jeden wspólny obrazek (atlas): liście są na nim szare, a barwę daje kolor wierzchołków.
 Rozmiary modeli są prawdziwe, w metrach. Roślina stoi na z = 0. Bez kolizji.
+Miejsca wszystkich roślin podaje plan wejscie/runo-plan.csv; scatter() dopasowuje je do prawdziwego terenu i drzew,
+a paint() maluje pod nimi igliwie, słomę i mech. Każdy model ma też uproszczoną wersję na daleko (common.FAR).
 """
+import csv
+import os
 import bpy
 import numpy as np
 import config as cfg
 import terrain
-from common import material, noise3, sample, save_image
+from common import FAR, material, noise3, polyline_distance, sample, save_image, smoothstep
 
 SIZE = 1024
 # komórki atlasu: x, y, szerokość, wysokość w pikselach, od lewego górnego rogu
@@ -180,6 +184,7 @@ class Plant:
     def __init__(self, seed):
         self.rng = np.random.default_rng(seed)
         self.v, self.f, self.uv, self.col, self.nor, self.n = [], [], [], [], [], 0
+        self.parts = []
 
     def grid(self, pts, cell, us, vs, color, normals=None):
         """Siatka punktów pts[i][j]; us i vs: położenie w komórce atlasu (0..1). Normalne patrzą w górę: miękkie światło."""
@@ -197,6 +202,7 @@ class Plant:
         U, V = np.meshgrid(us, vs)
         uv = np.stack([(x + 1 + U * (w - 2)) / SIZE, 1 - (y + h - 1 - V * (h - 2)) / SIZE], -1)
         color = np.broadcast_to(np.asarray(color, float), (a, b, 3)) if np.ndim(color) != 2 else np.repeat(np.asarray(color, float)[:, None], b, 1)
+        self.parts.append((pts, cell, np.asarray(us, float), np.asarray(vs, float), color, normals))
         k = self.n + np.arange(a * b).reshape(a, b)
         self.f.append(np.stack([k[:-1, :-1], k[:-1, 1:], k[1:, 1:], k[1:, :-1]], -1).reshape(-1, 4))
         for store, val in ((self.v, pts), (self.uv, uv), (self.col, color), (self.nor, normals)):
@@ -240,7 +246,29 @@ class Plant:
         nor = np.stack([t[:, 1:] * np.cos(a), t[:, 1:] * np.sin(a), np.repeat(-t[:, :1], sides + 1, 1)], -1) + [0, 0, 1e-4]
         self.grid(pts + root, "gladkie", np.linspace(.05, .95, sides + 1), np.linspace(.05, .95, len(p)), np.asarray(colors, float), nor)
 
-    def build(self, name, mat):
+    def far(self):
+        """Ta sama roślina na daleko: co drugi liść (co trzecie źdźbło), za to szerszy, i mniej punktów na liść."""
+        q = Plant(0)
+        leaves = sum(len(p[2]) <= 3 for p in self.parts)
+        for i, (pts, cell, us, vs, color, normals) in enumerate(self.parts):
+            a, b = pts.shape[:2]
+            if b > 3:                                              # bryła (grzyb): co trzeci bok
+                rows, cols = np.unique(np.r_[np.arange(0, a, 2), a - 1]), np.arange(0, b, 3)
+            else:
+                step, wide = (1, 1.0) if leaves < 15 else (2, 1.45) if b == 3 else (3, 2.4)
+                if i % step:
+                    continue
+                pts = pts.mean(1, keepdims=True) + (pts - pts.mean(1, keepdims=True)) * wide
+                flat = a == b == 3                                 # listek szczawiku: jeden kwadrat
+                rows = np.array([0, 2]) if flat else np.round(np.linspace(0, a - 1, min(a, max(3, (a + 1) // 2)))).astype(int)
+                cols = np.array([0, b - 1])
+            g = np.ix_(rows, cols)
+            q.grid(pts[g], cell, us[cols], vs[rows], color[g], normals[g])
+        return q
+
+    def build(self, name, mat, simple=True):
+        if simple:
+            FAR[name] = self.far().build(name + "_daleko", mat, False)
         me = bpy.data.meshes.new(name)
         v, f = np.vstack(self.v), np.vstack(self.f)
         me.from_pydata(v.tolist(), [], f.tolist())
@@ -397,124 +425,188 @@ def _mushrooms(name, mat, seed, group, cap, stem, radius, height, flat=.55, rim=
 
 
 def models(mat):
-    """{miejsce: [(siatka, udział, najmniejsza i największa skala)]}."""
+    """{miejsce: [siatki]}. Ile ich jest i gdzie rosną, mówi plan (scatter)."""
     F, G = (lambda n, *a, **k: _fern(f"paproc{n:02d}", mat, n, *a, **k)), (lambda n, *a, **k: _grass(f"trawa{n:02d}", mat, n, *a, **k))
     return dict(
         paproc=[
-            (F(1, "nerecznica", FERN, 8, .80, .40, young=1), 1.3, .75, 1.35),                # nerecznica szerokolistna
-            (F(2, "nerecznica", FERN, 6, .62, .34, rise=1.05, droop=1.2, old=.35), 1.0, .75, 1.3),   # ta sama, część liści już zrudziała
-            (F(3, "wietlica", LADY, 9, .90, .24, rise=1.35, droop=1.3, young=2), 1.1, .7, 1.25),     # wietlica: jasna, strzelista
-            (F(4, "wietlica", LADY, 5, .55, .16, rise=1.15, droop=1.4), .9, .6, 1.15),         # młoda, kilka liści
+            F(1, "nerecznica", FERN, 8, .80, .40, young=1),                # nerecznica szerokolistna
+            F(2, "nerecznica", FERN, 6, .62, .34, rise=1.05, droop=1.2, old=.35),   # ta sama, część liści już zrudziała
+            F(3, "wietlica", LADY, 9, .90, .24, rise=1.35, droop=1.3, young=2),     # wietlica: jasna, strzelista
+            F(4, "wietlica", LADY, 5, .55, .16, rise=1.15, droop=1.4),         # młoda, kilka liści
         ],
         przyskalna=[
-            (F(5, "podrzen", HARD, 11, .34, .062, rise=.75, droop=.95), 1.3, .6, 1.15),       # podrzeń żebrowiec: ciemna, niska rozeta
-            (F(6, "nerecznica", FERN, 4, .30, .15, rise=.9, droop=1.2), 1.2, .5, 1.0),        # drobna paprotka w szczelinie
-            (_haircap("mech1", mat, 31, 46, .11, .085), 1.6, .7, 1.5),
-            (_haircap("mech2", mat, 32, 30, .075, .060), 1.4, .7, 1.5),
+            F(5, "podrzen", HARD, 11, .34, .062, rise=.75, droop=.95),       # podrzeń żebrowiec: ciemna, niska rozeta
+            F(6, "nerecznica", FERN, 4, .30, .15, rise=.9, droop=1.2),        # drobna paprotka w szczelinie
+            _haircap("mech1", mat, 31, 46, .11, .085),
+            _haircap("mech2", mat, 32, 30, .075, .060),
         ],
-        uschla=[(F(7, "nerecznica", RUST, 6, .62, .30, rise=.7, droop=1.25), 1.0, .6, 1.1)],
+        uschla=[F(7, "nerecznica", RUST, 6, .62, .30, rise=.7, droop=1.25)],
         trawa=[
-            (G(1, GRASS, 52, .34, .0050, .05, 1.3), 1.5, .6, 1.2),                            # śmiałek: cienkie, przewieszone źdźbła
-            (G(2, GRASS, 40, .36, .0055, .05, 1.1, heads=5, dry=.25), 1.0, .6, 1.1),          # ten sam z wiechami
-            (G(3, (.095, .150, .045), 26, .26, .0080, .06, .9), 1.1, .6, 1.2),                # kosmatka: szersze, krótsze liście
-            (G(4, STRAW, 44, .40, .0050, .06, 1.7, dry=.7, lay=.35), .8, .6, 1.1),            # zeszłoroczna, położona
-            (G(5, GRASS, 16, .22, .0050, .09, .9), 1.2, .6, 1.3),                             # rzadka
+            G(1, GRASS, 52, .34, .0050, .05, 1.3),                            # śmiałek: cienkie, przewieszone źdźbła
+            G(2, GRASS, 40, .36, .0055, .05, 1.1, heads=5, dry=.25),          # ten sam z wiechami
+            G(3, (.095, .150, .045), 26, .26, .0080, .06, .9),                # kosmatka: szersze, krótsze liście
+            G(4, STRAW, 44, .40, .0050, .06, 1.7, dry=.7, lay=.35),            # zeszłoroczna, położona
+            G(5, GRASS, 16, .22, .0050, .09, .9),                             # rzadka
         ],
         borowka=[
-            (_bilberry("borowka1", mat, 41, 34, .36, .24), 1.5, .75, 1.25),
-            (_bilberry("borowka2", mat, 42, 22, .29, .19, turn=.06), 1.3, .7, 1.2),
-            (_bilberry("borowka3", mat, 43, 26, .32, .26, turn=.22), .5, .7, 1.1),            # liście już czerwienieją
+            _bilberry("borowka1", mat, 41, 34, .36, .24),
+            _bilberry("borowka2", mat, 42, 22, .29, .19, turn=.06),
+            _bilberry("borowka3", mat, 43, 26, .32, .26, turn=.22),            # liście już czerwienieją
         ],
         cien=[
-            (_sorrel("szczawik1", mat, 51, 34, .17), 1.4, .8, 1.4),
-            (_sorrel("szczawik2", mat, 52, 20, .12), 1.2, .8, 1.4),
-            (_lily("konwalijka1", mat, 53, 17, .17), 1.0, .8, 1.3),
+            _sorrel("szczawik1", mat, 51, 52, .26),
+            _sorrel("szczawik2", mat, 52, 42, .24),
+            _lily("konwalijka1", mat, 53, 17, .17),
         ],
         siewka=[
-            (_spruce("siewka1", mat, 61, .42, 5), 1.0, .5, 1.3),
-            (_spruce("siewka2", mat, 62, .22, 3), 1.2, .6, 1.3),
-            (_rowan("siewka3", mat, 63, .55, 8, (.105, .165, .040)), .8, .6, 1.3),
-            (_rowan("siewka4", mat, 64, .38, 6, (.260, .120, .035)), .5, .6, 1.2),            # jarzębina już w jesiennej barwie
+            _spruce("siewka1", mat, 61, .42, 5),
+            _spruce("siewka2", mat, 62, .22, 3),
+            _rowan("siewka3", mat, 63, .55, 8, (.105, .165, .040)),
+            _rowan("siewka4", mat, 64, .38, 6, (.260, .120, .035)),            # jarzębina już w jesiennej barwie
         ],
         grzyb=[
-            (_mushrooms("grzyb1", mat, 71, 1, (.125, .060, .025), (.40, .33, .22), .055, .095), 1.0, .7, 1.25),      # borowik
-            (_mushrooms("grzyb2", mat, 72, 3, (.170, .080, .030), (.38, .28, .15), .036, .062), 1.2, .7, 1.2),       # podgrzybki
-            (_mushrooms("grzyb3", mat, 73, 7, (.230, .135, .060), (.30, .22, .13), .015, .055, flat=.9), 1.1, .8, 1.3),   # drobne, w gromadzie
-            (_mushrooms("grzyb4", mat, 74, 2, (.420, .030, .012), (.55, .52, .44), .050, .110, flat=.42, rim=.85, spots=True), .5, .7, 1.1),   # muchomor
+            _mushrooms("grzyb1", mat, 71, 1, (.125, .060, .025), (.40, .33, .22), .055, .095),      # borowik
+            _mushrooms("grzyb2", mat, 72, 3, (.170, .080, .030), (.38, .28, .15), .036, .062),       # podgrzybki
+            _mushrooms("grzyb3", mat, 73, 7, (.230, .135, .060), (.30, .22, .13), .015, .055, flat=.9),   # drobne, w gromadzie
+            _mushrooms("grzyb4", mat, 74, 2, (.420, .030, .012), (.55, .52, .44), .050, .110, flat=.42, rim=.85, spots=True),   # muchomor
         ])
 
 
 # --- Rozmieszczenie ------------------------------------------------------------------
+# nazwa w planie: (model, wysokość względem szerokości). Plan poszerza borówkę i trawy, ale nie mają być od tego wyższe.
+NAMES = dict(
+    buckler_full=("paproc01", 1), buckler_rusty=("paproc02", 1), lady_tall=("paproc03", 1), lady_young=("paproc04", 1),
+    hard_fern=("paproc05", 1), buckler_small=("paproc06", 1), buckler_withered=("paproc07", 1),
+    hairgrass=("trawa01", 1), hairgrass_heads=("trawa02", .72), woodrush=("trawa03", 1), dry_grass=("trawa04", 1), sparse_grass=("trawa05", 1),
+    bilberry_a=("borowka1", .77), bilberry_b=("borowka2", .77), bilberry_red=("borowka3", .77),
+    sorrel_a=("szczawik1", 1), sorrel_b=("szczawik2", 1), maylily=("konwalijka1", 1), haircap_a=("mech1", 1), haircap_b=("mech2", 1),
+    spruce_l=("siewka1", 1), spruce_s=("siewka2", 1), rowan_green=("siewka3", 1), rowan_orange=("siewka4", 1),
+    pennybun=("grzyb1", 1), baybolete=("grzyb2", 1), brown_cluster=("grzyb3", 1), flyagaric=("grzyb4", 1))
+LOW = ("paproc05", "paproc06", "mech", "szczawik", "konwalijka")        # te mogą rosnąć przy samej skale i pod kładką
+
+
 def _stand(me, places, rng, sink=.012, tilt=.05):
-    """Rośliny rosną pionowo, nie prostopadle do stoku."""
+    """places: [(x, y, z, szerokość, wysokość, obrót)]. Rośliny rosną pionowo, nie prostopadle do stoku."""
     from mathutils import Matrix, Vector
     root = bpy.data.objects.new(f"{me.name}_grupa", None)
     bpy.context.scene.collection.objects.link(root)
-    p = np.array(places)
-    z = terrain.mesh_z(p[:, 0], p[:, 1])
-    for i, (x, y, s) in enumerate(places):
+    for i, (x, y, z, s, h, turn) in enumerate(places):
         bx, by = cfg.to_blender(x, y)
         up = Vector((rng.normal(0, tilt), rng.normal(0, tilt), 1)).normalized()
         ob = bpy.data.objects.new(f"{me.name}.{i:04d}", me)
         ob.parent = root
-        ob.matrix_local = Matrix.Translation((bx, by, z[i] - sink)) @ up.to_track_quat("Z", "Y").to_matrix().to_4x4() \
-            @ Matrix.Rotation(rng.random() * 6.283, 4, "Z") @ Matrix.Diagonal((s, s * rng.uniform(.9, 1.1), s * rng.uniform(.85, 1.15), 1))
+        ob.matrix_local = Matrix.Translation((bx, by, z - sink)) @ up.to_track_quat("Z", "Y").to_matrix().to_4x4() \
+            @ Matrix.Rotation(turn, 4, "Z") @ Matrix.Diagonal((s, s, h, 1))
         bpy.context.scene.collection.objects.link(ob)
 
 
+def _rock_top(x, y):
+    """Wysokość wierzchu skały, tylko tam, gdzie jest prawie poziomo. Poza skałą -9."""
+    from mathutils import Vector
+    from mathutils.bvhtree import BVHTree
+    trees = [BVHTree.FromObject(o, bpy.context.evaluated_depsgraph_get()) for o in bpy.data.objects if o.type == "MESH" and o.name.startswith("skaly")]
+    out = np.full(len(x), -9.)
+    for i, (a, b) in enumerate(zip(*cfg.to_blender(x, y))):
+        for t in trees:
+            hit, normal, *_ = t.ray_cast(Vector((a, b, 30)), Vector((0, 0, -1)))
+            if hit is not None and hit.z > out[i]:
+                out[i] = hit.z if normal.z > .8 else -9
+    return out
+
+
 def scatter(f, trees, free):
-    """f: dno z floor.shape. trees: [(gatunek, x, y, skala)]. free: metry do skały, ścieżki albo kładki (siatka gruntu 25 cm)."""
-    import floor
+    """Ustawia rośliny z planu. f: dno z floor.shape. trees: [(gatunek, x, y, skala)]. free: metry do skały, ścieżki albo kładki (siatka 25 cm).
+
+    Plan powstał z obrazka mapy, więc część miejsc wypada w skale, w wodzie, na ścieżce albo w pniu. Taką roślinę
+    przesuwamy na najbliższe dobre miejsce, najwyżej o 1,2 m, a gdy go nie ma, pomijamy. Zwraca {model: tablica x, y}.
+    """
     rng = np.random.default_rng(909)
-    X, Y = floor.X, floor.Y
-    P = np.stack([X, Y, np.zeros_like(X)], -1)
-    noise = lambda seed, size: noise3(P.reshape(-1, 3) + [0, 0, seed], 1 / size).reshape(X.shape)         # noqa: E731
-    near, room = f["near"], free[np.clip((Y * 4).astype(int), 0, 359), np.clip((X * 4).astype(int), 0, 479)]
-    dry = f["depth"] < -.012
-    edge = (X > .6) & (X < cfg.W - .6) & (Y > .6) & (Y < cfg.H - .6)
-    crown = np.zeros_like(near)                                    # cień pod drzewami
-    for k, x, y, s in trees:
-        crown = np.maximum(crown, np.exp(-((np.hypot(X - x, Y - y) - 1.5 * s) / (1.1 * s)) ** 2))
-    forest = edge & dry & (room > .12) & (near > .2)
-    trodden = np.clip(1 - 2.5 * f["tracks"], 0, 1)
-    # u stóp skał, także w przejściach: wąski pas przy ścianie, gdzie nikt nie stąpa
-    foot = (edge & dry & (near > .06)) * np.exp(-((near - .16) / .13) ** 2) * (f["bare"] < .5) * trodden
-    patch = lambda seed, size, thr: np.clip((noise(seed, size) - thr) * 5, 0, 1)                            # noqa: E731
-    damp = np.exp(-np.maximum(near - .3, 0) / 2.5)                 # przy skałach wilgotniej
-    sunny = np.exp(-np.maximum(room, 0) / 1.2)                     # skraj ścieżki i kładki: najwięcej światła
-    where = dict(
-        paproc=(forest * (room > .35) * (patch(3, 7, .14) * (.35 + damp) + .012), 900, 5, .55),
-        uschla=(forest * (room > .35) * patch(3, 7, -.05) * .5, 90, 1, .3),
-        przyskalna=(foot * (.25 + patch(8, 4, -.15)) + .10 * forest * f["moss"], 1300, 4, .13),
-        trawa=(forest * (.25 + sunny) * (patch(12, 5, .05) + .03), 3400, 8, .30),
-        borowka=(forest * (room > .25) * (patch(21, 9, .16) * (.5 + .5 * crown) + .004), 2100, 9, .42),
-        cien=(forest * (.2 + crown) * (patch(33, 5, .05) + .02) * (.4 + damp), 1100, 6, .18),
-        siewka=(forest * (room > .3) * (1 - .7 * crown) * (.1 + patch(41, 8, .0)), 190, 1, .3),
-        grzyb=(forest * (.05 + crown) * (.15 + patch(52, 3, .1)), 260, 2, .12))
-    count = {}
+    rows = list(csv.DictReader(open(os.path.join(cfg.INPUT, "runo-plan.csv"), encoding="utf-8")))
+    col = lambda k: np.array([float(r[k]) for r in rows])                            # noqa: E731
+    name = np.array([NAMES[r["model"]][0] for r in rows])
+    x, y, s, h, turn = col("x_cm"), col("y_cm"), col("scale"), col("height_scale"), np.radians(col("rotation_deg"))
+    h = h * np.array([NAMES[r["model"]][1] for r in rows])
+    low = np.array([n.startswith(LOW) for n in name])
+    trunks = np.array([(a, b, .22 * k + .16) for _, a, b, k in trees])
+    stone = f["stone"].astype(float)
+
+    def good(x, y, low):
+        ok = (x > .4) & (x < cfg.W - .4) & (y > .4) & (y < cfg.H - .4)
+        ok &= (sample(f["near"], x, y) > np.where(low, .05, .12)) & (sample(f["depth"], x, y) < -.008) & (sample(stone, x, y) < .05)
+        ok &= low | (sample(np.maximum(free, -1), x, y) > .05)
+        ok &= np.min([polyline_distance(x, y, p)[0] for p in cfg.PATHS], axis=0) > cfg.PATH_WIDTH / 2
+        return ok & (np.hypot(x[:, None] - trunks[:, 0], y[:, None] - trunks[:, 1]) > trunks[:, 2]).all(1)
+    z = np.full(len(x), -9.)
+    up = np.array([r["on_rock"] == "1" for r in rows])
+    z[up] = _rock_top(x[up], y[up])
+    up &= z > terrain.mesh_z(x, y) + .3
+    done = up | good(x, y, low)
+    moved = 0
+    for r in np.arange(.1, 1.25, .1):
+        for a in rng.uniform(0, 6.28) + np.arange(12) * 2 * np.pi / 12:
+            left = np.flatnonzero(~done)
+            u, v = x[left] + np.cos(a) * r, y[left] + np.sin(a) * r
+            ok = good(u, v, low[left])
+            x[left[ok]], y[left[ok]], done[left[ok]] = u[ok], v[ok], True
+            moved += ok.sum()
+    z = np.where(up, z, terrain.mesh_z(x, y))
     mat = material("rosliny", atlas(), alpha=True)
-    for kind, mine in models(mat).items():
-        weight, total, group, spread = where[kind]
-        w = (weight * 1.0).ravel()
-        cells = rng.choice(w.size, total // group, p=w / w.sum())
-        parts = np.array([m[1] for m in mine])
-        chosen = [[] for _ in mine]
-        limit = .05 if kind == "przyskalna" else .12
-        for c in cells:
-            main = rng.choice(len(mine), p=parts / parts.sum())    # w kępie przeważa jeden gatunek
-            for _ in range(group):
-                x, y = X.flat[c] + rng.normal(0, spread), Y.flat[c] + rng.normal(0, spread)
-                if not (.5 < x < cfg.W - .5 and .5 < y < cfg.H - .5):
-                    continue
-                at = np.array([x]), np.array([y])
-                if sample(near, *at)[0] < limit or sample(f["depth"], *at)[0] > -.008:
-                    continue
-                if kind != "przyskalna" and free[min(int(y * 4), 359), min(int(x * 4), 479)] < .05:
-                    continue
-                k = main if rng.random() < .7 else rng.choice(len(mine), p=parts / parts.sum())
-                chosen[k].append((x, y, mine[k][2] + (mine[k][3] - mine[k][2]) * rng.random()))
-        for (me, *_), places in zip(mine, chosen):
-            if places:
-                _stand(me, places, rng)
-        count[kind] = sum(map(len, chosen))
-    print("RUNO:", count, {m.name: len(m.polygons) * 2 for m in bpy.data.meshes if m.materials and m.materials[0] and m.materials[0].name.startswith("rosliny")})
+    count, where = {}, {}
+    for me in (m for group in models(mat).values() for m in group):
+        mine = done & (name == me.name)
+        _stand(me, np.c_[x, y, z, s, h, turn][mine], rng)
+        where[me.name] = np.c_[x, y][mine & ~up]
+        count[me.name] = int(mine.sum())
+    print("RUNO:", sum(count.values()), count, "| przesunięte:", int(moved), "| pominięte:", int((~done).sum()), "| na skałach:", int(up.sum()))
+    return where
+
+
+def _density(points, X, Y, r):
+    """Ile roślin stoi w pobliżu (gaussowska plama o promieniu r wokół każdej)."""
+    out = np.zeros(X.shape)
+    cell = .25
+    grid = np.zeros((int(cfg.H / cell) + 1, int(cfg.W / cell) + 1))
+    if len(points):
+        np.add.at(grid, ((points[:, 1] / cell).astype(int), (points[:, 0] / cell).astype(int)), 1)
+    k = int(3 * r / cell)
+    for i in range(-k, k + 1):
+        for j in range(-k, k + 1):
+            out += np.exp(-(i * i + j * j) * cell * cell / (2 * r * r)) * np.roll(grid, (i, j), (0, 1))[
+                np.clip((Y / cell).astype(int), 0, grid.shape[0] - 1), np.clip((X / cell).astype(int), 0, grid.shape[1] - 1)]
+    return out
+
+
+NEEDLES, DRY_GRASS = np.array([.290, .200, .100]), np.array([.300, .245, .115])     # ciemniejsze barwy shader i tak rozjaśnia
+
+
+def paint(f, where):
+    """Dno lasu: rude igliwie, pod trawami słoma, a w kępach mech (maska form). Ścieżek i błota przy skałach nie rusza."""
+    import floor
+    kinds = lambda *names: np.vstack([p for n, p in where.items() if n.startswith(names)])            # noqa: E731
+    bush, grass, shade = kinds("borowka"), kinds("trawa"), kinds("szczawik", "konwalijka", "mech", "paproc")
+    me = bpy.data.objects["grunt"].data
+    p = np.empty(len(me.vertices) * 3)
+    me.vertices.foreach_get("co", p)
+    X, Y = p.reshape(-1, 3)[:, 0] + cfg.W / 2, cfg.H / 2 - p.reshape(-1, 3)[:, 1]
+    at = np.stack([X, Y, np.zeros_like(X)], -1)
+    color = np.empty(len(X) * 4)
+    layer = me.color_attributes["Color"]
+    layer.data.foreach_get("color", color)
+    color = color.reshape(-1, 4)
+    n1, n2 = noise3(at + 70, .16), noise3(at + 90, .5)
+    forest = (1 - terrain.path_weight(X, Y)) * smoothstep(.5, 2.4, sample(f["near"], X, Y) + .6 * n2)
+    straw = np.clip(_density(grass, X, Y, .45) / 1.3, 0, 1) * (1 - np.clip(_density(bush, X, Y, .5) / 1.5, 0, 1))
+    tone = (NEEDLES * (1 - straw[:, None]) + DRY_GRASS * straw[:, None]) * (1 + .30 * n2 + .22 * n1)[:, None]
+    k = (forest * (1 - .45 * smoothstep(.05, .5, n1)))[:, None]                     # miejscami zostaje dawna, zielonkawa ściółka
+    color[:, :3] = color[:, :3] * (1 - k) + tone * k
+    layer.data.foreach_set("color", color.ravel())
+
+    X, Y = floor.X, floor.Y
+    flat = np.stack([X, Y, np.zeros_like(X)], -1)
+    n = noise3(flat + 300, 1 / .45) + .8 * noise3(flat + 330, 1 / 1.4) + .5 * noise3(flat + 360, 1 / 6)
+    damp = .10 + .5 * np.clip(_density(bush, X, Y, .8) / 2.5, 0, 1) + .45 * np.clip(_density(shade, X, Y, .7) / 2, 0, 1)
+    outside = (1 - f["passage"]) * (1 - terrain.path_weight(X, Y)) * (1 - smoothstep(-.03, .01, f["depth"])) * (f["near"] > .1) * (1 - f["tracks"])
+    moss = smoothstep(.55, .95, n + damp * 1.25) * outside
+    f["moss"] = np.maximum(f["moss"], moss)
+    floor.save_mask(f)
+    print(f"DNO LASU: mech {100 * (moss > .5).sum() / (outside > .5).sum():.0f}% powierzchni")

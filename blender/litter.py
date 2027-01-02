@@ -5,7 +5,7 @@ a odcień każdej sztuki przeglądarka (web/src/debris.ts). Szyszki i igły maj�
 """
 import bpy
 import numpy as np
-from common import MeshBuilder, save_image, to_linear
+from common import FAR, MeshBuilder, save_image, to_linear
 
 # prawdziwe barwy (liniowo); faktura jest szara, o średniej jasności GREY_LEVEL
 GREY, BROWN, WET = (.160, .145, .113), (.120, .090, .055), (.055, .042, .030)
@@ -173,12 +173,14 @@ def _bark(name, mat, seed, color, curl):
     return take(mb, name, mat, smooth=False)
 
 
-def _cone(name, mat, seed, width, scales, opening, color, tip, shape=.9, size=1.0, bend=0.0, start=0.0, eaten=0.0, ragged=.1):
+def _cone(name, mat, seed, width, scales, opening, color, tip, shape=.9, size=1.0, bend=0.0, start=0.0, eaten=0.0, ragged=.1, far=False):
     """Szyszka z osobnych łusek ułożonych w spiralę (kąt 137,5 stopnia), leży na boku.
 
     opening: 0 zamknięta, 1 otwarta szeroko. shape: gdzie jest najgrubsza (mniej = bliżej szypułki). eaten: od czubka
     zjedzona przez wiewiórkę, zostaje trzpień z resztkami łusek. start: od tego miejsca jest odłamana.
     """
+    if not far:
+        FAR[name] = _cone(name + "_daleko", mat, seed, width, scales, opening, color, tip, shape, size, bend, start, eaten, ragged, True)
     rng = np.random.default_rng(seed)
     mb = MeshBuilder()
 
@@ -189,6 +191,13 @@ def _cone(name, mat, seed, width, scales, opening, color, tip, shape=.9, size=1.
     lift = width * (.62 + .30 * opening)
     t = np.linspace(start, 1, 6)
     axis = lambda u: np.stack([np.asarray(u) - .5, bend * (1 - (2 * np.asarray(u) - 1) ** 2), np.full(np.shape(u), lift)], -1)   # noqa: E731
+    if far:                                                   # z daleka: zamknięte wrzeciono w jasne i ciemne pierścienie, bez osobnych łusek
+        t = np.linspace(start, 1, 8)
+        light = np.arange(8) % 2 == 1
+        r = body(t) * (.90 + .10 * opening) * np.where(light, 1.08, .88) * np.where(t > 1 - eaten, .45, 1)
+        tube(mb, axis(t), np.maximum(r, .012), 6, np.where(light[:, None], np.array(color) * .6 + np.array(tip) * .3, np.array(color) * .55), ends=(start > 0, False))
+        mb.col[0] = mb.col[0] * (.25 + .85 * np.clip(mb.v[0][[i for q in mb.f[:42] for i in q], 2:] / (1.5 * lift), 0, 1))
+        return take(mb, name, mat)
     gone = np.where(t > 1 - eaten, .45, 1)
     tube(mb, axis(t), np.maximum(body(t) * core_w * gone, .012), 6, np.array(color) * (.45 if not eaten else np.linspace(.5, 1.0, 6)[:, None]), ends=(start > 0, False))
     golden = np.pi * (3 - np.sqrt(5))
